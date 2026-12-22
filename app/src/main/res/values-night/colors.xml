@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <color name="splash_background">#1B1917</color>
     <color name="gr_theme_primary">#B1D18A</color>
     <color name="gr_theme_onPrimary">#1F3701</color>
     <color name="gr_theme_primaryContainer">#354E16</color>

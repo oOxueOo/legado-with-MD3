@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.format.DateUtils
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -13,6 +14,7 @@ import android.view.MotionEvent
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -23,11 +25,17 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -37,6 +45,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,12 +53,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.ViewCompat
@@ -59,6 +70,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberNavBackStack
@@ -167,6 +180,7 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
 
         /** 播放页收起后等待的时长：期间若重新展开（听书 ⇄ 朗读切换）就不还原本地系统栏状态。 */
         private const val SYSTEM_BARS_RESTORE_DELAY_MILLIS = 200L
+        private const val ROOT_DOUBLE_BACK_INTERVAL_MS = 2_000L
 
         private val startupUpdateCheckGate = ProcessStartupUpdateCheckGate()
 
@@ -435,7 +449,10 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
         enterVideoPip()
     }
 
+    private var startupOverlayPending = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        startupOverlayPending = savedInstanceState == null
         installSplashScreen()
         shouldApplyDefaultToRead = savedInstanceState == null
         restoredReadBookRoute = savedInstanceState?.restoreReadBookRoute()
@@ -732,6 +749,47 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
         }
         val playerVisible = readAloudPlayerVisible || audioPlayerVisible
 
+        // 主界面正常页（书架/发现/我的）返回改为 2 秒内连续两次退出：
+        // 所有返回入口统一走这里，既保留子页面/编辑态/浮层的既返回优先级，
+        // 又避免 NavDisplay 在根栈直接 finish 造成一下退出。
+        var rootExitHintVisible by remember { mutableStateOf(false) }
+        var lastRootExitBackAt by remember { mutableLongStateOf(0L) }
+        val handleActivityBack: () -> Unit = {
+            val atMainRoot = activeRoute == MainRouteHome &&
+                backStack.size <= 1 &&
+                !playerVisible &&
+                !morphPresent
+            if (atMainRoot) {
+                val now = SystemClock.elapsedRealtime()
+                if (lastRootExitBackAt > 0L && now - lastRootExitBackAt <= ROOT_DOUBLE_BACK_INTERVAL_MS) {
+                    lastRootExitBackAt = 0L
+                    rootExitHintVisible = false
+                    finish()
+                } else {
+                    lastRootExitBackAt = now
+                    rootExitHintVisible = true
+                }
+            } else {
+                rootExitHintVisible = false
+                lastRootExitBackAt = 0L
+                MainNavigator.navigateBack(this@MainActivity, backStack)
+            }
+        }
+        LaunchedEffect(rootExitHintVisible, lastRootExitBackAt) {
+            if (!rootExitHintVisible) return@LaunchedEffect
+            delay(ROOT_DOUBLE_BACK_INTERVAL_MS)
+            if (SystemClock.elapsedRealtime() - lastRootExitBackAt >= ROOT_DOUBLE_BACK_INTERVAL_MS) {
+                rootExitHintVisible = false
+                lastRootExitBackAt = 0L
+            }
+        }
+        LaunchedEffect(activeRoute, playerVisible, morphPresent) {
+            if (activeRoute != MainRouteHome || playerVisible || morphPresent) {
+                rootExitHintVisible = false
+                lastRootExitBackAt = 0L
+            }
+        }
+
         /**
          * 听书/朗读播放页是全屏浮层而不是导航栈上的页面：从阅读器进来时系统栏可能已被
          * 阅读器按设置收起（见 ReadBookController.upSystemUiVisibility），浮层不会触发
@@ -987,7 +1045,7 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
                                     animationSpec = tween(easing = FastOutSlowInEasing)
                                 ) + fadeOut(animationSpec = tween())))
                             },
-                            onBack = { MainNavigator.navigateBack(this@MainActivity, backStack) },
+                            onBack = handleActivityBack,
                             entryProvider = mainEntryProvider(
                                 backStack = backStack,
                                 configuration = configuration,
@@ -1016,11 +1074,15 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
                                     }
                                 },
                                 onNavigateBack = {
-                                    MainNavigator.navigateBack(
-                                        this@MainActivity,
-                                        backStack,
-                                        navRouteTracker
-                                    )
+                                    if (activeRoute == MainRouteHome && backStack.size <= 1) {
+                                        handleActivityBack()
+                                    } else {
+                                        MainNavigator.navigateBack(
+                                            this@MainActivity,
+                                            backStack,
+                                            navRouteTracker
+                                        )
+                                    }
                                 },
                                 readAloudMorph = readAloudMorph.takeIf { useHomeCapsule },
                                 homePlaybackCapsuleEnabled = useHomeCapsule,
@@ -1128,11 +1190,43 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
                         playerPresent = playerVisible || morphPresent,
                     )
                 ) {
-                    MainNavigator.navigateBack(this@MainActivity, backStack)
+                    handleActivityBack()
+                }
+                AnimatedVisibility(
+                    visible = rootExitHintVisible,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 92.dp),
+                    enter = fadeIn(tween(160)) + slideInVertically(tween(180)) { it / 2 },
+                    exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 2 },
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(percent = 50),
+                        color = LegadoTheme.colorScheme.inverseSurface,
+                        contentColor = LegadoTheme.colorScheme.inverseOnSurface,
+                        border = BorderStroke(
+                            1.dp,
+                            LegadoTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                        ),
+                        tonalElevation = 4.dp,
+                        shadowElevation = 6.dp,
+                    ) {
+                        Text(
+                            text = "再按一次退出程序",
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                            color = LegadoTheme.colorScheme.inverseOnSurface,
+                            fontSize = 14.sp,
+                        )
+                    }
                 }
             }
         }
         TextSheetHost()
+        StartupOverlayHost(
+            showInitially = startupOverlayPending,
+            onFinished = { startupOverlayPending = false },
+        )
     }
 
     @Composable

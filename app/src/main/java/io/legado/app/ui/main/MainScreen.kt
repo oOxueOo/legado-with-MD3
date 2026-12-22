@@ -850,14 +850,15 @@ fun MainScreen(
                                 onBookClick = { book, sharedCoverKey ->
                                     onOpenBookshelfBook(book, sharedCoverKey)
                                 },
-                                onBookLongClick = { book, sharedCoverKey ->
+                                onBookLongClick = { book, _ ->
+                                    // 详情页统一走横向淡入淡出，不再从书架封面做缩放转场。
                                     onNavigateToBookInfo(
                                         book.name,
                                         book.author,
                                         book.bookUrl,
                                         book.origin,
                                         book.getDisplayCover(),
-                                        sharedCoverKey
+                                        null
                                     )
                                 },
                                 onNavigateToSearch = { query -> onNavigateToSearch(query) },

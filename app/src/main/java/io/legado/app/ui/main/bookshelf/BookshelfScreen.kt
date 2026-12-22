@@ -484,17 +484,10 @@ fun BookshelfScreen(
     val latestGroups by rememberUpdatedState(uiState.groups)
     val latestSelectedGroupId by rememberUpdatedState(uiState.selectedGroupId)
 
-    LaunchedEffect(uiState.selectedGroupIndex, uiState.groups.size) {
-        if (uiState.groups.isNotEmpty()
-            && uiState.selectedGroupIndex in uiState.groups.indices
-            && pagerState.currentPage != uiState.selectedGroupIndex
-        ) {
-            pagerState.scrollToPage(uiState.selectedGroupIndex)
-        }
-    }
-
+    // 分组切换只在页面跨过半格时提交一次，落定后不再回写 uiState 或二次对齐 pager。
+    // 否则书架内容会先按旧分组组合，落定后再整屏换新分组，出现可见抖动。
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.settledPage }
+        snapshotFlow { pagerState.currentPage }
             .distinctUntilChanged()
             .collect { page ->
                 val groups = latestGroups
@@ -507,11 +500,11 @@ fun BookshelfScreen(
             }
     }
 
-    // pagerState.settledPage 是高频快照读，留在 derivedStateOf 内以免扩散到整个 Screen 作用域；
+    // pagerState.currentPage 是高频快照读，留在 derivedStateOf 内以免扩散到整个 Screen 作用域；
     // remember 的 key 必须覆盖 lambda 读到的 uiState 字段，否则会永久缓存首次组合的 uiState。
     val currentTabGroupId by remember(uiState.groups) {
         derivedStateOf {
-            uiState.groups.getOrNull(pagerState.settledPage)?.groupId ?: BookGroup.IdAll
+            uiState.groups.getOrNull(pagerState.currentPage)?.groupId ?: BookGroup.IdAll
         }
     }
     val searchGroupExists =

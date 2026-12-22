@@ -28,6 +28,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -180,6 +181,7 @@ import io.legado.app.ui.widget.components.variable.VariableEditorSheet
 import io.legado.app.utils.ColorUtils
 import io.legado.app.utils.HtmlFormatter
 import io.legado.app.utils.openUrl
+import io.legado.app.utils.sendToClip
 import kotlinx.collections.immutable.ImmutableList
 import io.legado.app.ui.widget.components.menu.AppAction
 import io.legado.app.ui.widget.components.menu.AppActionGroup
@@ -470,7 +472,7 @@ private fun BookInfoScreenContent(
                                 state = listState,
                                 modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(
-                                    top = paddingValues.calculateTopPadding() + 8.dp,
+                                    top = paddingValues.calculateTopPadding() + 12.dp,
                                     bottom = paddingValues.calculateBottomPadding() + 88.dp,
                                 ),
                             ) {
@@ -757,7 +759,7 @@ private fun BookInfoLockedContent(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            top = paddingValues.calculateTopPadding() + 8.dp,
+            top = paddingValues.calculateTopPadding() + 12.dp,
             bottom = paddingValues.calculateBottomPadding() + 96.dp,
         ),
     ) {
@@ -1338,21 +1340,16 @@ private data class BookInfoBackdropState(
 
 /** 书名长按菜单的稳定 ID；声明与分派共用，避免字面量漂移。 */
 private const val TITLE_MENU_SEARCH = "title_menu_search"
-private const val TITLE_MENU_TOGGLE_EXPAND = "title_menu_toggle_expand"
+private const val TITLE_MENU_COPY = "title_menu_copy"
 
 @Composable
-private fun bookInfoTitleMenuGroups(isTitleExpanded: Boolean): ImmutableList<AppActionGroup> =
+private fun bookInfoTitleMenuGroups(): ImmutableList<AppActionGroup> =
     persistentListOf(
         AppActionGroup(
             id = "book_info_title_menu",
             actions = persistentListOf(
                 AppAction(id = TITLE_MENU_SEARCH, label = stringResource(R.string.search)),
-                AppAction(
-                    id = TITLE_MENU_TOGGLE_EXPAND,
-                    label = stringResource(
-                        if (isTitleExpanded) R.string.collapse else R.string.expand
-                    ),
-                ),
+                AppAction(id = TITLE_MENU_COPY, label = stringResource(R.string.title_menu_copy)),
             ),
         ),
     )
@@ -1379,18 +1376,17 @@ private fun BookInfoHeader(
     // 未验证时就地脱敏：保留同一套布局与共享元素，只把封面模糊、文字换成占位条
     locked: Boolean = false,
 ) {
+    val context = LocalContext.current
     val coverDescription = stringResource(R.string.a11y_book_cover_actions, book.name)
     val hiddenDescription = stringResource(R.string.private_hidden_label)
     val coverPath = if (usesDefaultCover) null else book.coverPath
-    // 详情页顶部封面无视全局“限制封面比例”开关，始终按真实比例在天花板 270×150dp 内完整展示
+    // 详情页顶部封面无视全局“限制封面比例”开关，始终在固定展示区内按真实比例 contain 居中。
     // 初始值优先取该封面已加载过的比例缓存，重进详情页不必先回弹默认比例再等图重载
     val coverAspectRatioState = remember(book.bookUrl, coverPath) {
         mutableFloatStateOf(
             cachedCoverAspectRatio(coverPath) ?: BOOK_INFO_COVER_DEFAULT_ASPECT_RATIO
         )
     }
-    val (coverWidthDp, coverHeightDp) =
-        bookInfoCoverDisplaySizeDp(coverAspectRatioState.floatValue)
     // 比例合法性已在 BookCoverImage 上报前校验，这里直接写入
     val onCoverImageAspectRatio: ((Float) -> Unit)? = { aspectRatio ->
         coverAspectRatioState.floatValue = aspectRatio
@@ -1412,17 +1408,25 @@ private fun BookInfoHeader(
                     )
                 )
             )
-            .padding(top = 16.dp, bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // 固定边界：顶部按钮行 → 封面展示区 12dp → 书名（固定两行位）→ 边界底 12dp；
+        // 左右各 16dp。作者、来源、标签全部放在边界之外，不随封面比例移动。
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
         ) {
-            Box(
-                modifier = Modifier.fillMaxWidth(),
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(BOOK_INFO_COVER_STAGE_HEIGHT_DP.dp),
                 contentAlignment = Alignment.Center,
             ) {
+                val (coverWidthDp, coverHeightDp) = bookInfoCoverDisplaySizeDp(
+                    aspectRatio = coverAspectRatioState.floatValue,
+                    maxWidthDp = maxWidth.value,
+                    maxHeightDp = BOOK_INFO_COVER_STAGE_HEIGHT_DP,
+                )
                 Box(
                     modifier = Modifier
                         .width(coverWidthDp.dp)
@@ -1474,103 +1478,123 @@ private fun BookInfoHeader(
                             animatedVisibilityScope = animatedVisibilityScope,
                             sharedCoverKey = sharedCoverKey,
                             onImageAspectRatio = onCoverImageAspectRatio,
-                            // 详情页头图外层已按真实比例给出 270×150dp 以内的边界，
+                            // 外层已按固定展示区与真实比例算出 contain 尺寸，
                             // 关闭组件内置 5:7，横版/非 5:7 竖版完整显示不再被裁。
                             applyDefaultCoverAspectRatio = false,
                         )
                     }
                 }
             }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                    if (locked) {
-                        // 书名 / 作者 / 来源全部换成占位条：不渲染任何真实字符串，也不响应点击
-                        PrivateMaskLine(widthFraction = 0.72f, thickness = 20.dp)
-                        PrivateMaskLine(
-                            modifier = Modifier.padding(top = 6.dp),
-                            widthFraction = 0.42f,
-                            thickness = 12.dp
+            Spacer(modifier = Modifier.height(12.dp))
+            if (locked) {
+                // 书名占位条固定占两行高度，锁定态解锁时书名不跳动。
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 60.dp)
+                ) {
+                    PrivateMaskLine(widthFraction = 0.72f, thickness = 20.dp)
+                }
+            } else {
+                var showTitleMenu by remember { mutableStateOf(false) }
+                Box {
+                    AnimatedTextLine(
+                        text = book.name,
+                        style = LegadoTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        // 固定预留两行：单行书名也不推动封面和边界高度，长书名不越界。
+                        minLines = 2,
+                        maxLines = 2,
+                        modifier = Modifier.combinedClickable(
+                            onClick = { onBookNameClick(false) },
+                            onLongClick = { showTitleMenu = true }
                         )
-                        PrivateMaskLine(
-                            modifier = Modifier.padding(top = 6.dp),
-                            widthFraction = 0.3f,
-                            thickness = 9.dp
-                        )
-                    } else {
-                        var showTitleMenu by remember { mutableStateOf(false) }
-                        var isTitleExpanded by rememberSaveable { mutableStateOf(false) }
-                        Box {
-                            AnimatedTextLine(
-                                text = book.name,
-                                style = LegadoTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = if (isTitleExpanded) Int.MAX_VALUE else 2,
-                                modifier = Modifier.combinedClickable(
-                                    onClick = { onBookNameClick(false) },
-                                    onLongClick = { showTitleMenu = true }
-                                )
-                            )
-                            // 长按节点在这层 Box 里由书名自己持有；受控弹层模式让入口只画菜单，
-                            // 不包可点节点，长按 / 单击语义与锚点矩形都保持原样。
-                            AppActionMenu(
-                                groups = bookInfoTitleMenuGroups(isTitleExpanded),
-                                onAction = { id ->
-                                    when (id) {
-                                        TITLE_MENU_SEARCH -> onBookNameClick(true)
-                                        TITLE_MENU_TOGGLE_EXPAND ->
-                                            isTitleExpanded = !isTitleExpanded
-                                    }
-                                },
-                                modifier = Modifier.matchParentSize(),
-                                embeddedExpanded = showTitleMenu,
-                                onDismissRequest = { showTitleMenu = false },
-                                trigger = {},
-                            )
-                        }
-                        val authorLabels = remember(book.realAuthor) {
-                            book.realAuthor.split(",", "，")
-                                .map { it.trim() }
-                                .filter { it.isNotBlank() }
-                        }
-                        if (authorLabels.size > 1) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                authorLabels.forEach { author ->
-                                    AnimatedTextLine(
-                                        text = author,
-                                        style = LegadoTheme.typography.bodyLarge,
-                                        color = LegadoTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.combinedClickable(
-                                            onClick = { onAuthorClick(false, author) },
-                                            onLongClick = { onAuthorClick(true, author) }
-                                        )
-                                    )
-                                }
+                    )
+                    // 长按节点在这层 Box 里由书名自己持有；受控弹层模式让入口只画菜单，
+                    // 不包可点节点，长按 / 单击语义与锚点矩形都保持原样。
+                    AppActionMenu(
+                        groups = bookInfoTitleMenuGroups(),
+                        onAction = { id ->
+                            when (id) {
+                                TITLE_MENU_SEARCH -> onBookNameClick(true)
+                                // 复制完整书名，不受界面两行截断影响。
+                                TITLE_MENU_COPY -> context.sendToClip(book.name)
                             }
-                        } else {
+                        },
+                        modifier = Modifier.matchParentSize(),
+                        embeddedExpanded = showTitleMenu,
+                        onDismissRequest = { showTitleMenu = false },
+                        trigger = {},
+                    )
+                }
+            }
+        }
+        // —— 以下在固定边界外：作者、来源、标签 ——
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (locked) {
+                PrivateMaskLine(
+                    modifier = Modifier.padding(top = 4.dp),
+                    widthFraction = 0.42f,
+                    thickness = 12.dp
+                )
+                PrivateMaskLine(
+                    modifier = Modifier.padding(top = 6.dp),
+                    widthFraction = 0.3f,
+                    thickness = 9.dp
+                )
+            } else {
+                val authorLabels = remember(book.realAuthor) {
+                    book.realAuthor.split(",", "，")
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() }
+                }
+                if (authorLabels.size > 1) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        authorLabels.forEach { author ->
                             AnimatedTextLine(
-                                text = stringResource(R.string.author_show, book.realAuthor),
+                                text = author,
                                 style = LegadoTheme.typography.bodyLarge,
                                 color = LegadoTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.combinedClickable(
-                                    onClick = { onAuthorClick(false, null) },
-                                    onLongClick = { onAuthorClick(true, null) }
+                                    onClick = { onAuthorClick(false, author) },
+                                    onLongClick = { onAuthorClick(true, author) }
                                 )
                             )
                         }
-                        AnimatedTextLine(
-                            text = stringResource(R.string.origin_show, book.originName),
-                            style = LegadoTheme.typography.labelMedium,
-                            color = LegadoTheme.colorScheme.primary,
-                            modifier = Modifier.clickable(onClick = onOriginClick)
-                        )
                     }
+                } else {
+                    AnimatedTextLine(
+                        text = stringResource(R.string.author_show, book.realAuthor),
+                        style = LegadoTheme.typography.bodyLarge,
+                        color = LegadoTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.combinedClickable(
+                            onClick = { onAuthorClick(false, null) },
+                            onLongClick = { onAuthorClick(true, null) }
+                        )
+                    )
                 }
+                AnimatedTextLine(
+                    text = stringResource(R.string.origin_show, book.originName),
+                    style = LegadoTheme.typography.labelMedium,
+                    color = LegadoTheme.colorScheme.primary,
+                    modifier = Modifier.clickable(onClick = onOriginClick)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             if (locked) {
                 PrivateMaskLine(widthFraction = 0.5f, thickness = 24.dp)
             } else if (highlightedTags.isNotEmpty()) {
@@ -1617,6 +1641,7 @@ private fun BookInfoHeader(
                 }
             }
         }
+        Spacer(modifier = Modifier.height(12.dp))
     }
 }
 

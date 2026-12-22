@@ -88,6 +88,7 @@ import io.legado.app.ui.book.read.page.entities.PageDirection
 import io.legado.app.ui.login.SourceLoginJsExtensions
 import io.legado.app.ui.widget.PopupAction
 import io.legado.app.utils.ColorUtils
+import io.legado.app.utils.clearLegacySystemUiFlags
 import io.legado.app.utils.Debounce
 import io.legado.app.utils.GSON
 import io.legado.app.utils.LogUtils
@@ -101,6 +102,7 @@ import io.legado.app.utils.setLightStatusBar
 import io.legado.app.utils.share
 import io.legado.app.utils.sysScreenOffTime
 import io.legado.app.utils.throttle
+import io.legado.app.utils.toggleSystemBar
 import io.legado.app.utils.toastOnUi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -1982,6 +1984,7 @@ class ReadBookController(
     fun onRouteInitialized() {
         // 开书完成后由当前会话驱动正文，换源不再受初始路由 URL 限制。
         // 用本路由的完成回调，避免上一会话的 contentLoadFinish 提前解除首帧隔离。
+        systemBarsRestoredForExit = false
         routeInitialized = true
         publishReaderPageWindow()
         applyReadBrightness()
@@ -2012,14 +2015,36 @@ class ReadBookController(
     override val isInMultiWindowModeCompat: Boolean
         get() = activity.isInMultiWindowMode
 
+    private var systemBarsRestoredForExit = false
+
+    /**
+     * 退场一开始就把系统栏交还给主界面，避免等转场结束才恢复导致状态栏闪一下或短时间无法点下一本。
+     * 只恢复主界面配置的系统栏可见性；退出后的 onPause/onDispose 不再重新隐藏。
+     */
+    private fun restoreSystemBarsForExit() {
+        if (systemBarsRestoredForExit) return
+        systemBarsRestoredForExit = true
+        activity.clearLegacySystemUiFlags()
+        val showStatusBar = runCatching {
+            org.koin.core.context.GlobalContext.get()
+                .get<io.legado.app.domain.gateway.AppUiConfigurationGateway>()
+                .currentConfiguration.appShell.showStatusBar
+        }.getOrDefault(true)
+        activity.toggleSystemBar(showStatusBar)
+    }
+
     override fun closeReadBook() {
+        restoreSystemBarsForExit()
         onClose?.invoke() ?: activity.finish()
     }
 
     @SuppressLint("WrongConstant")
     override fun upSystemUiVisibility(isInMultiWindow: Boolean, toolBarHide: Boolean) {
+        if (systemBarsRestoredForExit) return
         val window = activity.window
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // API 30+ 不再写 decorView.systemUiVisibility 旧 flags，避免两套状态互相覆盖。
+            activity.clearLegacySystemUiFlags()
             window.insetsController?.run {
                 if (toolBarHide && ReadBookConfig.hideNavigationBar) {
                     hide(WindowInsets.Type.navigationBars())
@@ -2032,25 +2057,25 @@ class ReadBookController(
                     show(WindowInsets.Type.statusBars())
                 }
             }
-        }
-
-        // Legacy flags
-        var flag = (View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                or View.SYSTEM_UI_FLAG_IMMERSIVE
-                or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
-        if (!isInMultiWindow) {
-            flag = flag or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-        }
-        if (ReadBookConfig.hideNavigationBar) {
-            flag = flag or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-            if (toolBarHide) {
-                flag = flag or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+        } else {
+            // Legacy flags 仅 API 29 及以下使用。
+            var flag = (View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    or View.SYSTEM_UI_FLAG_IMMERSIVE
+                    or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
+            if (!isInMultiWindow) {
+                flag = flag or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
             }
+            if (ReadBookConfig.hideNavigationBar) {
+                flag = flag or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                if (toolBarHide) {
+                    flag = flag or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                }
+            }
+            if (ReadBookConfig.hideStatusBar && toolBarHide) {
+                flag = flag or View.SYSTEM_UI_FLAG_FULLSCREEN
+            }
+            window.decorView.systemUiVisibility = flag
         }
-        if (ReadBookConfig.hideStatusBar && toolBarHide) {
-            flag = flag or View.SYSTEM_UI_FLAG_FULLSCREEN
-        }
-        window.decorView.systemUiVisibility = flag
 
         if (toolBarHide) {
             activity.setLightStatusBar(ReadBookConfig.durConfig.curStatusIconDark())

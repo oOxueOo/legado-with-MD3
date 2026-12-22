@@ -149,6 +149,7 @@
     <string name="read_style">Book styles</string>
     <string name="version">Version</string>
     <string name="local">Local</string>
+    <string name="title_menu_copy">Copy</string>
     <string name="search">Search</string>
     <string name="all_results">All results</string>
     <string name="search_placeholder">Search…</string>

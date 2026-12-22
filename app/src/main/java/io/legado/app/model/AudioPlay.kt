@@ -286,6 +286,7 @@ object AudioPlay : CoroutineScope by MainScope() {
     }
 
     fun pause(context: Context) {
+        saveRead()
         if (AudioPlayService.isRun) {
             context.startService<AudioPlayService> {
                 action = IntentAction.pause
@@ -303,6 +304,7 @@ object AudioPlay : CoroutineScope by MainScope() {
 
     fun stop() {
         cancelChapterLoad()
+        saveRead()
         if (AudioPlayService.isRun) {
             context.startService<AudioPlayService> {
                 action = IntentAction.stop

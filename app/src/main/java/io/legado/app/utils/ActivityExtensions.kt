@@ -150,7 +150,18 @@ fun Activity.keepScreenOn(on: Boolean) {
     }
 }
 
+fun Activity.clearLegacySystemUiFlags() {
+    val decorView = window.decorView
+    if (decorView.systemUiVisibility != 0) {
+        decorView.systemUiVisibility = 0
+    }
+}
+
 fun Activity.toggleSystemBar(show: Boolean) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        // API 30+ 只保留 WindowInsetsController 一套状态，避免旧 flags 在退出时反弹。
+        clearLegacySystemUiFlags()
+    }
     WindowCompat.getInsetsController(window, window.decorView).run {
         if (show) {
             show(WindowInsetsCompat.Type.systemBars())

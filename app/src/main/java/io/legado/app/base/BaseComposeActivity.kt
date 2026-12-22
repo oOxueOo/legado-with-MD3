@@ -44,6 +44,7 @@ import io.legado.app.ui.book.read.rememberEyeProtectionActive
 import io.legado.app.ui.theme.AppTheme
 import io.legado.app.ui.theme.ComposeEngine
 import io.legado.app.ui.theme.LegadoTheme
+import io.legado.app.ui.theme.StartupThemeCache
 import io.legado.app.ui.theme.rememberOpaqueColorScheme
 import io.legado.app.utils.LogUtils
 import io.legado.app.utils.disableAutoFill
@@ -91,6 +92,13 @@ abstract class BaseComposeActivity(
         // Compose 入口
         val initialUiConfiguration = appUiConfigurationGateway.currentConfiguration
         val initialThemeSettings = themeSettingsGateway.currentSettings
+        // 冷启动首帧前先用上次记住的主题最终取色垫底，系统启动窗交接后不再露出默认近似色。
+        if (!transparent) {
+            StartupThemeCache.windowBackground(this, initialUiConfiguration.isDarkTheme)?.let { cached ->
+                windowBgColor = cached
+                window.setBackgroundDrawable(cached.toDrawable())
+            }
+        }
         if (initialUiConfiguration.appShell.eInkGlobalMode) {
             applyZeroActivityTransition(isOpen = true)
         }
@@ -224,7 +232,18 @@ abstract class BaseComposeActivity(
     private fun SyncWindowBackground() {
         if (transparent) return
         val color = windowBackgroundColor().toArgb()
+        val colorScheme = LegadoTheme.colorScheme
+        val surface = colorScheme.surface.toArgb()
+        val primary = colorScheme.primary.toArgb()
+        val isDark = LegadoTheme.isDark
         SideEffect {
+            StartupThemeCache.save(
+                context = this@BaseComposeActivity,
+                isDark = isDark,
+                windowBackground = color,
+                surface = surface,
+                primary = primary,
+            )
             if (windowBgColor != color) {
                 windowBgColor = color
                 applyWindowBackground()

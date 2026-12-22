@@ -129,13 +129,19 @@ fun AudioPlayScreenContent(
     )
     TrackPlayerMorphCoverPage(horizontalPagerState)
     val pagerHazeState = remember { HazeState() }
-    val isTocPage = horizontalPagerState.currentPage == 0
     val morph = LocalReadAloudMorph.current
     val morphSettled by remember(morph) {
         derivedStateOf { morph == null || (morph.expanded && !morph.dragging) }
     }
-    // 缩放形变期间先不做实时毛玻璃采样，落稳后恢复，避免把动画拖掉帧。
-    val hazeEnabled = !isTocPage && morphSettled
+    // 只在歌词页静止时开启实时毛玻璃：切目录/翻页过程中不采样，避免目录首帧卡顿。
+    val textPageAtRest by remember(horizontalPagerState) {
+        derivedStateOf {
+            horizontalPagerState.currentPage == 2 &&
+                !horizontalPagerState.isScrollInProgress &&
+                abs(horizontalPagerState.currentPageOffsetFraction) < 0.001f
+        }
+    }
+    val hazeEnabled = morphSettled && textPageAtRest
     val overlayHazeStyle = HazeLegado.ultraThinPlus(
         containerColor = LegadoTheme.colorScheme.surface,
     )
@@ -465,12 +471,16 @@ fun AudioPlayScreenContent(
                 state = horizontalPagerState,
                 modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically,
+                beyondViewportPageCount = 1,
             ) { page ->
                 when (page) {
                     0 -> Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(bottom = navBottom + 196.dp)
+                            .padding(
+                                top = statusTop + 88.dp,
+                                bottom = navBottom + 196.dp,
+                            )
                             .clipToBounds()
                     ) {
                         PlayerTocPage(
@@ -478,7 +488,7 @@ fun AudioPlayScreenContent(
                             currentIndex = state.chapterIndex,
                             isPaused = !state.isPlaying,
                             onSelect = { onIntent(AudioPlayIntent.SelectChapter(it)) },
-                            contentPadding = PaddingValues(top = statusTop + 88.dp, bottom = 0.dp),
+                            contentPadding = PaddingValues(0.dp),
                         )
                     }
 
@@ -755,7 +765,7 @@ private fun AudioTimerSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             AUDIO_TIMER_PRESETS.forEach { preset ->

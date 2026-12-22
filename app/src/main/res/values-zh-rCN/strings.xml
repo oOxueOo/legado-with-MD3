@@ -120,6 +120,7 @@
     <string name="read_style">阅读样式设置</string>
     <string name="version">版本</string>
     <string name="local">本地</string>
+    <string name="title_menu_copy">复制</string>
     <string name="search">搜索</string>
     <string name="all_results">全部结果</string>
     <string name="search_placeholder">搜索…</string>

@@ -9,9 +9,13 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -226,18 +230,24 @@ private fun readerEntryMetadata(predictiveBackEnabled: Boolean) = metadata {
 }
 
 
-/** 详情页更快一档：它是「打开一本书」的第二段，下面还压着阅读页。 */
+/** 详情页走横向淡入淡出：只做轻微横移 + 透明度，不做封面缩放和实时模糊。 */
 private fun bookInfoEntryMetadata(predictiveBackEnabled: Boolean) = metadata {
-    put(NavDisplay.TransitionKey) {
-        fadeIn(animationSpec = tween(300)) togetherWith fadeOut(animationSpec = tween(300))
-    }
-    put(NavDisplay.PopTransitionKey) {
-        fadeIn(animationSpec = tween(300)) togetherWith fadeOut(animationSpec = tween(300))
-    }
+    val enter = slideInHorizontally(
+        animationSpec = tween(300, easing = FastOutSlowInEasing)
+    ) { fullWidth -> fullWidth / 5 } + fadeIn(
+        animationSpec = tween(220, easing = LinearOutSlowInEasing)
+    )
+    val exit = fadeOut(animationSpec = tween(120, easing = LinearOutSlowInEasing))
+    val popEnter = fadeIn(animationSpec = tween(240, easing = LinearOutSlowInEasing))
+    val popExit = slideOutHorizontally(
+        animationSpec = tween(300, easing = FastOutSlowInEasing)
+    ) { fullWidth -> fullWidth / 5 } + fadeOut(
+        animationSpec = tween(240, easing = LinearOutSlowInEasing)
+    )
+    put(NavDisplay.TransitionKey) { enter togetherWith exit }
+    put(NavDisplay.PopTransitionKey) { popEnter togetherWith popExit }
     if (predictiveBackEnabled) {
-        put(NavDisplay.PredictivePopTransitionKey) { _ ->
-            fadeIn(animationSpec = tween(300)) togetherWith fadeOut(animationSpec = tween(300))
-        }
+        put(NavDisplay.PredictivePopTransitionKey) { _ -> popEnter togetherWith popExit }
     }
 }
 

@@ -18,7 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,19 +58,29 @@ fun PlayerTocPage(
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
-    // 只在实际章节变化时滚动一次：chapters 列表实例可能随播放进度事件重建，
-    // 若每次都在 LaunchedEffect 里滚动，用户浏览目录时会被反复拽回当前章节
-    var lastScrollTarget by remember { mutableIntStateOf(-1) }
+    // 首次进入目录只定位一次；之后当前项仍可见就待着不动，避免点可见章节时整页上弹。
+    // 只有播放推进到可见区域外，才把新当前项滚进视野。chapters 实例变化不触发滚动。
+    var initialPositioned by remember { mutableStateOf(false) }
     LaunchedEffect(currentIndex, chapters) {
         val currentItem = chapters.indexOfFirst {
             !it.isVolume && it.index == currentIndex
         }
-        if (currentItem >= 0) {
-            val target = (currentItem - 2).coerceAtLeast(0)
-            if (target != lastScrollTarget) {
-                lastScrollTarget = target
-                listState.scrollToItem(target)
-            }
+        if (currentItem < 0) return@LaunchedEffect
+        if (!initialPositioned) {
+            initialPositioned = true
+            // 目录页会被 pager 预组合，用 requestScrollToItem 在首次测量时直接落位，不会先闪到开头。
+            listState.requestScrollToItem((currentItem - 2).coerceAtLeast(0))
+            return@LaunchedEffect
+        }
+        val visibleItems = listState.layoutInfo.visibleItemsInfo
+        if (visibleItems.isEmpty()) {
+            // 目录页还在 pager 预组合/未测量时，先记录目标项，等真正测量时直接落位。
+            listState.requestScrollToItem((currentItem - 2).coerceAtLeast(0))
+            return@LaunchedEffect
+        }
+        val isVisible = visibleItems.any { it.index == currentItem }
+        if (!isVisible) {
+            listState.animateScrollToItem(currentItem)
         }
     }
 

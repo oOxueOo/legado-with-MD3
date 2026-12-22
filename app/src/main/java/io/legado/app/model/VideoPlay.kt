@@ -226,6 +226,8 @@ object VideoPlay : CoroutineScope by MainScope() {
         }
         prepared.onSuccess { (book, source, chapters) ->
             applyBook(book, source, chapters)
+            // 打开即按本书上次进度更新时间，避免播放器还停留在上一本位置时写错进度。
+            saveRead(pos = durChapterPos)
             playCurrent(autoPlay = autoPlay)
         }.onFailure {
             fail(it)

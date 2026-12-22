@@ -262,6 +262,8 @@ class AudioPlayViewModel(
         } else {
             AudioPlay.resetData(book)
         }
+        // 打开即刷新最近阅读时间，书架按最近阅读排序无需等第一次播放进度事件。
+        AudioPlay.saveRead()
         coordinator.prepareBook(book.bookUrl)
         if (book.tocUrl.isEmpty() && !loadBookInfo(book)) {
             return
@@ -362,6 +364,12 @@ class AudioPlayViewModel(
 
     private fun effect(value: AudioPlayEffect) {
         _effects.tryEmit(value)
+    }
+
+    override fun onCleared() {
+        // 离开播放页时把当前进度落库，播放服务可继续在后台运行。
+        AudioPlay.saveRead()
+        super.onCleared()
     }
 }
 

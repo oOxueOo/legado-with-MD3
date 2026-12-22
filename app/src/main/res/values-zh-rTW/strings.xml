@@ -80,6 +80,7 @@
     <string name="read_style">閱讀樣式設定</string>
     <string name="version">版本</string>
     <string name="local">本機</string>
+    <string name="title_menu_copy">複製</string>
     <string name="search">搜尋</string>
     <string name="all_results">全部結果</string>
     <string name="search_placeholder">搜尋…</string>
