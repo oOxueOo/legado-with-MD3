@@ -1192,32 +1192,34 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
                 ) {
                     handleActivityBack()
                 }
-                AnimatedVisibility(
-                    visible = rootExitHintVisible,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(bottom = 92.dp),
-                    enter = fadeIn(tween(160)) + slideInVertically(tween(180)) { it / 2 },
-                    exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 2 },
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(percent = 50),
-                        color = LegadoTheme.colorScheme.inverseSurface,
-                        contentColor = LegadoTheme.colorScheme.inverseOnSurface,
-                        border = BorderStroke(
-                            1.dp,
-                            LegadoTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                        ),
-                        tonalElevation = 4.dp,
-                        shadowElevation = 6.dp,
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AnimatedVisibility(
+                        visible = rootExitHintVisible,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = 92.dp),
+                        enter = fadeIn(tween(160)) + slideInVertically(tween(180)) { it / 2 },
+                        exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 2 },
                     ) {
-                        Text(
-                            text = "再按一次退出程序",
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-                            color = LegadoTheme.colorScheme.inverseOnSurface,
-                            fontSize = 14.sp,
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(percent = 50),
+                            color = LegadoTheme.colorScheme.inverseSurface,
+                            contentColor = LegadoTheme.colorScheme.inverseOnSurface,
+                            border = BorderStroke(
+                                1.dp,
+                                LegadoTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            ),
+                            tonalElevation = 4.dp,
+                            shadowElevation = 6.dp,
+                        ) {
+                            Text(
+                                text = "再按一次退出程序",
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                                color = LegadoTheme.colorScheme.inverseOnSurface,
+                                fontSize = 14.sp,
+                            )
+                        }
                     }
                 }
             }
