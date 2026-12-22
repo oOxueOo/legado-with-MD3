@@ -24,7 +24,6 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -53,6 +52,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -60,6 +60,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -103,6 +104,7 @@ import io.legado.app.help.update.AppUpdateGitHub
 import io.legado.app.lib.dialogs.alert
 import io.legado.app.model.AudioPlay
 import io.legado.app.model.VideoPlay
+import io.legado.app.utils.CapsuleToastHost
 import io.legado.app.service.WebService
 import io.legado.app.ui.widget.components.modalBottomSheet.MarkdownSheet
 import io.legado.app.ui.about.UpdateDialog
@@ -569,6 +571,15 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
         val navigationAnimationStyle = configuration.appShell.navigationAnimationStyle
         val navigationAnimationEnabled = configuration.appShell.navigationAnimationEnabled
         val navigationLayoutDirection = LocalLayoutDirection.current
+        // 冷启动先只画欢迎页：主页与 NavDisplay 延迟到欢迎页首帧之后再组合，
+        // 避免整棵重页面的首帧组合把系统启动窗的纯色背景拖长。
+        var startupContentReady by remember { mutableStateOf(!startupOverlayPending) }
+        LaunchedEffect(Unit) {
+            if (!startupContentReady) {
+                withFrameNanos { }
+                startupContentReady = true
+            }
+        }
         val navigationDisplayLeft = remember { mutableFloatStateOf(0f) }
         val navigationSceneDecorators = remember { listOf(NavigationPageSceneDecorator(navigationDisplayLeft)) }
         val predictiveBackEnabled by rememberUpdatedState(configuration.appShell.predictiveBackEnabled)
@@ -920,6 +931,8 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
                     MainNavigator.onBackStackChanged()
                 }
         }
+        Box(modifier = Modifier.fillMaxSize()) {
+        if (startupContentReady) {
         SharedTransitionLayout {
             // 启动验证做成单独的 screen：门槛未过时完全不组合应用界面，
             // 因此验证页背后看不到书架/阅读界面，也没有可交互的入口
@@ -978,31 +991,10 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
                                     // 场景级再滑一次会让左栏里的首页跟着从头滑入，看起来像换了页面。
                                     EnterTransition.None togetherWith ExitTransition.None
                                 } else {
-                                    (slideIntoContainer(
-                                        towards = AnimatedContentTransitionScope.SlideDirection.Start,
-                                        animationSpec = tween(
-                                            durationMillis = NAV_SLIDE_DURATION_MILLIS,
-                                            easing = FastOutSlowInEasing
-                                        ),
-                                        initialOffset = { fullWidth -> fullWidth }
-                                    ) + fadeIn(
-                                        animationSpec = tween(
-                                            durationMillis = NAV_FADE_DURATION_MILLIS,
-                                            easing = LinearOutSlowInEasing
-                                        )
-                                    )) togetherWith (slideOutOfContainer(
-                                        towards = AnimatedContentTransitionScope.SlideDirection.Start,
-                                        animationSpec = tween(
-                                            durationMillis = NAV_SLIDE_DURATION_MILLIS,
-                                            easing = FastOutSlowInEasing
-                                        ),
-                                        targetOffset = { fullWidth -> fullWidth / 4 }
-                                    ) + fadeOut(
-                                        animationSpec = tween(
-                                            durationMillis = NAV_FADE_DURATION_MILLIS,
-                                            easing = LinearOutSlowInEasing
-                                        )
-                                    ))
+                                    contentPageTransform(
+                                        forward = true,
+                                        direction = if (navigationLayoutDirection == LayoutDirection.Rtl) -1 else 1,
+                                    )
                                 }
                             },
                             popTransitionSpec = {
@@ -1022,25 +1014,10 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
                                                 )
                                             )
                                 } else {
-                                    (slideIntoContainer(
-                                        towards = AnimatedContentTransitionScope.SlideDirection.Start,
-                                        animationSpec = tween(
-                                            durationMillis = NAV_SLIDE_DURATION_MILLIS,
-                                            easing = FastOutSlowInEasing
-                                        ),
-                                        initialOffset = { fullWidth -> -fullWidth / 4 }
-                                    ) + fadeIn(
-                                        animationSpec = tween(
-                                            durationMillis = NAV_FADE_DURATION_MILLIS,
-                                            easing = LinearOutSlowInEasing
-                                        )
-                                    )) togetherWith (scaleOut(
-                                        targetScale = 0.8f,
-                                        animationSpec = tween(
-                                            durationMillis = NAV_SLIDE_DURATION_MILLIS,
-                                            easing = FastOutSlowInEasing
-                                        )
-                                    ) + fadeOut(animationSpec = tween(durationMillis = NAV_FADE_DURATION_MILLIS)))
+                                    contentPageTransform(
+                                        forward = false,
+                                        direction = if (navigationLayoutDirection == LayoutDirection.Rtl) -1 else 1,
+                                    )
                                 }
                             },
                             predictivePopTransitionSpec = { swipeEdge ->
@@ -1050,14 +1027,10 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
                                     navigationLayoutDirection,
                                     swipeEdge,
                                     enabled = navigationAnimationEnabled,
-                                ) ?: ((slideIntoContainer(
-                                    towards = AnimatedContentTransitionScope.SlideDirection.Start,
-                                    animationSpec = tween(easing = FastOutSlowInEasing),
-                                    initialOffset = { fullWidth -> -fullWidth / 4 }
-                                ) + fadeIn(animationSpec = tween(easing = LinearOutSlowInEasing))) togetherWith (scaleOut(
-                                    targetScale = 0.8f,
-                                    animationSpec = tween(easing = FastOutSlowInEasing)
-                                ) + fadeOut(animationSpec = tween())))
+                                ) ?: contentPageTransform(
+                                    forward = false,
+                                    direction = if (navigationLayoutDirection == LayoutDirection.Rtl) -1 else 1,
+                                )
                             },
                             onBack = handleActivityBack,
                             entryProvider = mainEntryProvider(
@@ -1243,6 +1216,7 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
                 }
             }
         }
+        }
         TextSheetHost()
         StartupOverlayHost(
             showInitially = startupOverlayPending,
@@ -1251,6 +1225,13 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
                 clearStartupWelcomeBackground()
             },
         )
+        CapsuleToastHost(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 96.dp),
+        )
+        }
     }
 
     @Composable

@@ -33,8 +33,8 @@ class DampedDragAnimation(
     private val valueAnimationSpec = spring(1f, 1000f, visibilityThreshold)
     private val velocityAnimationSpec = spring(0.5f, 300f, visibilityThreshold * 10f)
     private val pressProgressAnimationSpec = spring(1f, 1000f, 0.001f)
-    private val scaleXAnimationSpec = spring(0.6f, 250f, 0.001f)
-    private val scaleYAnimationSpec = spring(0.7f, 250f, 0.001f)
+    private val scaleXAnimationSpec = spring(1f, 250f, 0.001f)
+    private val scaleYAnimationSpec = spring(1f, 250f, 0.001f)
 
     private val valueAnimation = Animatable(initialValue, visibilityThreshold)
     private val velocityAnimation = Animatable(0f, 5f)
@@ -117,13 +117,13 @@ class DampedDragAnimation(
     fun animateToValue(value: Float) {
         animationScope.launch {
             mutatorMutex.mutate {
-                press()
+                // 程序化切换页签只做指示条平移；不再顺带 press/release 缩放，
+                // 否则切到书架等页签时底栏会先放大再回弹一下。
                 val coercedTargetValue = value.coerceIn(valueRange)
                 launch { valueAnimation.animateTo(coercedTargetValue, valueAnimationSpec) }
                 if (velocity != 0f) {
                     launch { velocityAnimation.animateTo(0f, velocityAnimationSpec) }
                 }
-                release()
             }
         }
     }

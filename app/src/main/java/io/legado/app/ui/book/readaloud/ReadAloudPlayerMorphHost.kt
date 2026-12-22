@@ -102,6 +102,8 @@ fun ReadAloudPlayerMorphHost(
     var activeNumberConfig by rememberSaveable {
         mutableStateOf<ReadAloudPlayerConfigHostAction?>(null)
     }
+    var pendingAfterExit by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var restoreAfterPlayerExit by remember { mutableStateOf(false) }
     val expanded by remember { derivedStateOf { morph.expanded } }
     val currentDismiss by rememberUpdatedState(onDismiss)
     val currentRestore by rememberUpdatedState(onRestore)
@@ -111,10 +113,10 @@ fun ReadAloudPlayerMorphHost(
     val currentOpenBookVoiceCasting by rememberUpdatedState(onOpenBookVoiceCasting)
     val currentOpenReadAloudSubPage by rememberUpdatedState(onOpenReadAloudSubPage)
 
-    suspend fun collapsePlayer() {
+    fun collapsePlayer(afterExit: (() -> Unit)? = null) {
         configVisible = false
         activeNumberConfig = null
-        morph.animateTo(0f)
+        pendingAfterExit = afterExit
         currentDismiss()
     }
 
@@ -198,10 +200,11 @@ fun ReadAloudPlayerMorphHost(
         if (navBackStack.isEmpty()) return@LaunchedEffect
         when {
             navBackStack == pending.origin -> {
-                // 快速返回时收起动画可能还在运行，等播放器关闭后再展开。
+                // 快速返回时收起动画可能还在运行，等播放器滑出后再展开。
                 if (visible) {
+                    restoreAfterPlayerExit = true
                     collapsePlayer()
-                } else {
+                } else if (!restoreAfterPlayerExit) {
                     pendingConfigReturn = null
                     configWaitsForPlayer = true
                     currentRestore()
@@ -221,8 +224,8 @@ fun ReadAloudPlayerMorphHost(
                 ReadAloudPlayerEffect.ReturnToClassic -> {
                     pendingConfigReturn = null
                     configWaitsForPlayer = false
-                    collapsePlayer()
-                    currentSwitch(playerViewModel.uiState.value.bookUrl)
+                    val bookUrl = playerViewModel.uiState.value.bookUrl
+                    collapsePlayer { currentSwitch(bookUrl) }
                 }
 
                 ReadAloudPlayerEffect.TtsCacheCleared ->
@@ -243,6 +246,17 @@ fun ReadAloudPlayerMorphHost(
         backEnabled = !configVisible && activeNumberConfig == null &&
                 playerState.activeSheet == null,
         onDismiss = onDismiss,
+        onExitSettled = {
+            if (restoreAfterPlayerExit) {
+                restoreAfterPlayerExit = false
+                pendingConfigReturn = null
+                configWaitsForPlayer = true
+                currentRestore()
+            }
+            val action = pendingAfterExit
+            pendingAfterExit = null
+            action?.invoke()
+        },
     ) { onCollapse ->
         ReadAloudPlayerScreenContent(
             state = playerState,

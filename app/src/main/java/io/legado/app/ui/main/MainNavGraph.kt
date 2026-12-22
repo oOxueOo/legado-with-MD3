@@ -214,37 +214,11 @@ import kotlinx.coroutines.withContext
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
-/** 详情页、小说/漫画阅读页、视频播放页统一：进入从右轻滑淡入，退出向右轻滑淡出。 */
-private const val ContentPageEnterMillis = 360
-private const val ContentPageEnterFadeMillis = 280
-private const val ContentPageExitMillis = 320
-private const val ContentPageExitFadeMillis = 240
-
 private fun contentPageEntryMetadata(predictiveBackEnabled: Boolean) = metadata {
-    val enter = slideInHorizontally(
-        animationSpec = tween(ContentPageEnterMillis, easing = FastOutSlowInEasing)
-    ) { fullWidth -> fullWidth / 5 } + fadeIn(
-        animationSpec = tween(ContentPageEnterFadeMillis, easing = LinearOutSlowInEasing)
-    )
-    val forwardExit = slideOutHorizontally(
-        animationSpec = tween(ContentPageExitMillis, easing = FastOutSlowInEasing)
-    ) { fullWidth -> -(fullWidth / 4) } + fadeOut(
-        animationSpec = tween(ContentPageExitFadeMillis, easing = LinearOutSlowInEasing)
-    )
-    val popEnter = slideInHorizontally(
-        animationSpec = tween(ContentPageEnterMillis, easing = FastOutSlowInEasing)
-    ) { fullWidth -> -(fullWidth / 4) } + fadeIn(
-        animationSpec = tween(ContentPageEnterFadeMillis, easing = LinearOutSlowInEasing)
-    )
-    val popExit = slideOutHorizontally(
-        animationSpec = tween(ContentPageExitMillis, easing = FastOutSlowInEasing)
-    ) { fullWidth -> fullWidth / 4 } + fadeOut(
-        animationSpec = tween(ContentPageExitFadeMillis, easing = LinearOutSlowInEasing)
-    )
-    put(NavDisplay.TransitionKey) { enter togetherWith forwardExit }
-    put(NavDisplay.PopTransitionKey) { popEnter togetherWith popExit }
+    put(NavDisplay.TransitionKey) { contentPageTransform(forward = true) }
+    put(NavDisplay.PopTransitionKey) { contentPageTransform(forward = false) }
     if (predictiveBackEnabled) {
-        put(NavDisplay.PredictivePopTransitionKey) { _ -> popEnter togetherWith popExit }
+        put(NavDisplay.PredictivePopTransitionKey) { _ -> contentPageTransform(forward = false) }
     }
 }
 
@@ -1042,11 +1016,11 @@ fun MainActivity.mainEntryProvider(
                 readerSessionViewModel = readerSessionViewModel,
                 host = controller,
                 controller = controller,
-                sharedTransitionScope = sharedTransitionScope.takeIf {
-                    configuration.appShell.readerSharedElementEnabled
-                },
-                animatedVisibilityScope = LocalNavAnimatedContentScope.current,
-                sharedCoverKey = route.sharedCoverKey,
+                // 阅读页统一走 Nav3 横向淡入淡出；不再从书架/详情页封面做共享元素飞行，
+                // 否则封面放大到满屏会盖过转场，看起来仍是缩放动画。
+                sharedTransitionScope = null,
+                animatedVisibilityScope = null,
+                sharedCoverKey = null,
                 isTopRoute = (backStack.lastOrNull() as? MainRouteReadBook)?.let {
                     route.bookUrl == null || it.bookUrl == route.bookUrl
                 } ?: false,
@@ -1212,11 +1186,11 @@ fun MainActivity.mainEntryProvider(
                 onOpenMangaTranslationSettings = { pushRoute(MainRouteSettingsManga(openTranslation = true)) },
                 onOpenToc = { bookUrl, page -> onNavigateToRoute(MainRouteToc(bookUrl, page)) },
                 restoreSystemBarsVisible = configuration.appShell.showStatusBar,
-                sharedTransitionScope = sharedTransitionScope.takeIf {
-                    configuration.appShell.readerSharedElementEnabled
-                },
-                animatedVisibilityScope = LocalNavAnimatedContentScope.current,
-                sharedCoverKey = route.sharedCoverKey,
+                // 阅读页统一走 Nav3 横向淡入淡出；不再从书架/详情页封面做共享元素飞行，
+                // 否则封面放大到满屏会盖过转场，看起来仍是缩放动画。
+                sharedTransitionScope = null,
+                animatedVisibilityScope = null,
+                sharedCoverKey = null,
                 isTopRoute = backStack.lastOrNull() == route,
                 onFinish = {
                     MainNavigator.navigateBack(
@@ -2137,17 +2111,7 @@ internal fun MainActivity.AudioPlayerMorphOverlay(
                 }
 
                 AudioPlayEffect.Finish -> {
-                    if (!morph.hasCapsuleAnchors) {
-                        val anchor = BookCoverMorphAnchors.get(bookUrl)
-                        if (anchor != null && !anchor.bounds.isEmpty && isAnchorVisibleInScreen(
-                                anchor.bounds,
-                                morph.screenBounds
-                            )
-                        ) {
-                            morph.reportBookCoverAnchor(anchor.bounds, anchor.cornerRadiusPx)
-                        }
-                    }
-                    morph.animateTo(0f)
+                    // 直接关闭播放页，由 PlayerMorphHost 播放横向滑出淡出并归零进度。
                     finishAudioPlay()
                 }
             }

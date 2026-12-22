@@ -11,6 +11,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
@@ -122,6 +123,42 @@ private fun scaleTransform(direction: Int, swipeEdge: Int?): ContentTransform {
             slideOutHorizontally(tween(ScaleDurationMillis, easing = QuickExitEasing)) { direction * it }
     }
     return EnterTransition.None togetherWith exit
+}
+
+
+/** 详情页、小说/漫画阅读页、视频播放页与普通二级页统一使用的横向轻滑淡入淡出。 */
+internal const val ContentPageEnterMillis = 420
+internal const val ContentPageEnterFadeMillis = 320
+internal const val ContentPageExitMillis = 380
+internal const val ContentPageExitFadeMillis = 300
+
+internal fun contentPageTransform(
+    forward: Boolean,
+    direction: Int = 1,
+): ContentTransform {
+    val enterOffset: (Int) -> Int = if (forward) {
+        { fullWidth -> direction * fullWidth / 5 }
+    } else {
+        { fullWidth -> -direction * fullWidth / 4 }
+    }
+    val exitOffset: (Int) -> Int = if (forward) {
+        { fullWidth -> -direction * fullWidth / 4 }
+    } else {
+        { fullWidth -> direction * fullWidth / 4 }
+    }
+    val enter = slideInHorizontally(
+        animationSpec = tween(ContentPageEnterMillis, easing = FastOutSlowInEasing),
+        initialOffsetX = enterOffset,
+    ) + fadeIn(
+        animationSpec = tween(ContentPageEnterFadeMillis, easing = LinearOutSlowInEasing),
+    )
+    val exit = slideOutHorizontally(
+        animationSpec = tween(ContentPageExitMillis, easing = FastOutSlowInEasing),
+        targetOffsetX = exitOffset,
+    ) + fadeOut(
+        animationSpec = tween(ContentPageExitFadeMillis, easing = LinearOutSlowInEasing),
+    )
+    return enter togetherWith exit
 }
 
 internal class NavigationPageSceneDecorator(private val displayLeft: FloatState) : SceneDecoratorStrategy<NavKey> {

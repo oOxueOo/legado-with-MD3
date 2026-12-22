@@ -3,6 +3,15 @@ package io.legado.app.core.ui.player
 import android.os.Build
 import android.view.RoundedCorner
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +49,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
@@ -52,6 +62,10 @@ import io.legado.app.ui.book.readaloud.morph.computeMorphFaceBlend
 import io.legado.app.ui.book.readaloud.morph.computeMorphFlyingCoverAlpha
 import io.legado.app.ui.book.readaloud.morph.computeMorphPanelAlpha
 import io.legado.app.ui.book.readaloud.morph.computePredictiveMorphProgress
+import io.legado.app.ui.main.ContentPageEnterFadeMillis
+import io.legado.app.ui.main.ContentPageEnterMillis
+import io.legado.app.ui.main.ContentPageExitFadeMillis
+import io.legado.app.ui.main.ContentPageExitMillis
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.theme.ProvideThemeOverride
 import io.legado.app.ui.theme.ThemeOverrideState
@@ -97,165 +111,142 @@ fun PlayerMorphHost(
     predictiveBackEnabled: Boolean = true,
     onBeforeCollapse: (() -> Unit)? = null,
     onDismiss: () -> Unit,
+    onExitSettled: (() -> Unit)? = null,
     content: @Composable (onCollapse: () -> Unit) -> Unit,
 ) {
     val view = LocalView.current
-    val scope = rememberCoroutineScope()
+    val layoutDirection = LocalLayoutDirection.current
     val currentVisible by rememberUpdatedState(visible)
     val currentBeforeCollapse by rememberUpdatedState(onBeforeCollapse)
-    var backSettleJob by remember { mutableStateOf<Job?>(null) }
-    // 进度每帧都在变，用 derivedStateOf 收敛成布尔，避免宿主整体重组。
-    // 必须带 visible 作为 key：derivedStateOf 的 lambda 只在首次组合捕获 visible，
-    // 不带 key 的话 visible 变化不会反映到结果里。
+    val currentDismiss by rememberUpdatedState(onDismiss)
+    val currentExitSettled by rememberUpdatedState(onExitSettled)
+    val currentBackEnabled by rememberUpdatedState(backEnabled)
+    val visibilityState = remember { MutableTransitionState(false) }
+    var closeStarted by remember { mutableStateOf(false) }
+
     val hostPresent by remember(visible) {
         derivedStateOf { visible || morph.progress.value > 0.001f }
     }
-    val currentDismiss by rememberUpdatedState(onDismiss)
-    val currentBackEnabled by rememberUpdatedState(backEnabled)
 
-    val collapse: (Float) -> Unit = { velocity ->
-        scope.launch {
+    // 播放页统一用阅读式的横向滑入 + 淡入 / 滑出 + 淡出，不再从胶囊缩放到全屏。
+    // progress 仍保留为 0..1 的「展开到位」状态源：胶囊淡出、播放页毛玻璃恢复继续读它，
+    // 但视觉几何与它解耦，退出动画结束后再归零。
+    LaunchedEffect(visible) {
+        if (visible) {
+            closeStarted = false
+            morph.dragging = false
+            morph.useFadeOnlyOpening()
+            visibilityState.targetState = true
+            morph.animateTo(1f)
+        } else {
+            visibilityState.targetState = false
+        }
+    }
+
+    LaunchedEffect(visibilityState.isIdle, visibilityState.currentState) {
+        if (visibilityState.isIdle && !visibilityState.currentState && morph.progress.value > 0f) {
+            morph.dragging = false
+            morph.progress.snapTo(0f)
+            currentExitSettled?.invoke()
+        }
+    }
+
+    val requestClose: () -> Unit = {
+        if (!closeStarted) {
+            closeStarted = true
             currentBeforeCollapse?.invoke()
-            morph.animateTo(0f, initialVelocity = velocity)
             currentDismiss()
         }
     }
 
-    LaunchedEffect(visible, awaitCapsuleAnchor) {
-        if (visible) {
-            // 服务刚启动时胶囊还没有布局。等两个稳定帧再冻结起点；
-            // 首次会话由胶囊宿主提前布局；关闭胶囊时只淡入，不虚构坐标。
-            if (morph.progress.value == 0f) {
-                morph.prepareOpeningAnchors()
-                val ready = awaitPlayerMorphAnchors(morph, awaitCapsuleAnchor)
-                if (!ready) morph.useFadeOnlyOpening()
-            }
-            morph.animateTo(1f)
-        } else if (morph.progress.value > 0f) {
-            // 外部直接关闭（切经典控制、朗读停止等）：补一次收起动画。
-            morph.animateTo(0f)
-        }
-    }
-    // 播放页打开时重建注册，保持高于后挂载的阅读页返回处理器。
-    // 始终用同一个返回处理器；关闭预测性动画时仍拦截返回，仅不预览手势进度。
     key(hostPresent) {
         PredictiveBackHandler(enabled = hostPresent && backEnabled) { events ->
-            // AndroidX 的 enabled 更新存在一帧延迟，仍须收集 flow 才能结束此回调。
             if (!currentVisible || !currentBackEnabled) {
                 events.collect { }
                 return@PredictiveBackHandler
             }
-            backSettleJob?.cancel()
-            currentBeforeCollapse?.invoke()
-            val startProgress = morph.progress.value
-            var lastProgress = startProgress
-            var lastTimeNanos = 0L
-            var releaseVelocity = 0f
-            try {
-                if (predictiveBackEnabled) {
-                    morph.progress.stop()
-                    morph.dragging = true
-                }
-                events.collect { event ->
-                    if (!predictiveBackEnabled) return@collect
-                    val preview = computePredictiveMorphProgress(startProgress, event.progress)
-                    val now = System.nanoTime()
-                    if (lastTimeNanos != 0L && now > lastTimeNanos) {
-                        releaseVelocity = (preview - lastProgress) /
-                                ((now - lastTimeNanos) / 1_000_000_000f)
-                    }
-                    lastProgress = preview
-                    lastTimeNanos = now
-                    // 串行更新同一进度源，不为每个系统事件另起协程。
-                    morph.progress.snapTo(preview)
-                }
-                // 关闭预测动画时保持原进度，确认后才停止当前动画并执行统一结算。
-                if (!predictiveBackEnabled) morph.progress.stop()
-                morph.dragging = false
-                // 确认后才真正关闭；键盘/三键返回的 flow 没有进度，也走同一路径。
-                backSettleJob = scope.launch {
-                    morph.animateTo(0f, initialVelocity = releaseVelocity)
-                    currentDismiss()
-                }
-            } catch (cancelled: CancellationException) {
-                // 手势取消时 collector 已被取消，恢复动画要交给宿主 scope。
-                // 外部已经关闭播放页时不再恢复，避免与外部收起动画争抢。
-                if (predictiveBackEnabled && currentVisible) {
-                    backSettleJob = scope.launch { morph.animateTo(1f) }
-                }
-                throw cancelled
-            } finally {
-                morph.dragging = false
-            }
+            // 预测性返回不再驱动形变进度：只拦截手势，确认返回后再播放横向退出。
+            events.collect { }
+            if (closeStarted) return@PredictiveBackHandler
+            requestClose()
         }
     }
 
     if (!hostPresent) return
 
-    CompositionLocalProvider(LocalReadAloudMorph provides morph) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .onGloballyPositioned { coordinates ->
-                    morph.reportScreenBounds(coordinates.boundsInRoot())
-                    // API 31 以下或系统没有提供圆角时使用方角，不反射 OEM 私有 API。
-                    val windowBounds = coordinates.boundsInWindow()
-                    val insets = view.rootWindowInsets
-                    fun radius(position: Int, horizontalInset: Float, verticalInset: Float): Float {
-                        if (Build.VERSION.SDK_INT < 31) return 0f
-                        val corner = insets?.getRoundedCorner(position) ?: return 0f
-                        return (corner.radius - maxOf(
-                            horizontalInset,
-                            verticalInset
-                        )).coerceAtLeast(0f)
-                    }
-                    if (Build.VERSION.SDK_INT >= 31) {
-                        val rightInset =
-                            (view.rootView.width - windowBounds.right).coerceAtLeast(0f)
-                        val bottomInset =
-                            (view.rootView.height - windowBounds.bottom).coerceAtLeast(0f)
-                        morph.reportScreenCorners(
-                            PlayerPanelCornerRadii(
-                                radius(
-                                    RoundedCorner.POSITION_TOP_LEFT,
-                                    windowBounds.left,
-                                    windowBounds.top
-                                ),
-                                radius(
-                                    RoundedCorner.POSITION_TOP_RIGHT,
-                                    rightInset,
-                                    windowBounds.top
-                                ),
-                                radius(
-                                    RoundedCorner.POSITION_BOTTOM_RIGHT,
-                                    rightInset,
-                                    bottomInset
-                                ),
-                                radius(
-                                    RoundedCorner.POSITION_BOTTOM_LEFT,
-                                    windowBounds.left,
-                                    bottomInset
-                                ),
-                            )
-                        )
-                    } else {
-                        morph.reportScreenCorners(PlayerPanelCornerRadii.Zero)
-                    }
+    val direction = if (layoutDirection == LayoutDirection.Rtl) -1 else 1
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coordinates ->
+                morph.reportScreenBounds(coordinates.boundsInRoot())
+                val windowBounds = coordinates.boundsInWindow()
+                val insets = view.rootWindowInsets
+                fun radius(position: Int, horizontalInset: Float, verticalInset: Float): Float {
+                    if (Build.VERSION.SDK_INT < 31) return 0f
+                    val corner = insets?.getRoundedCorner(position) ?: return 0f
+                    return (corner.radius - maxOf(
+                        horizontalInset,
+                        verticalInset
+                    )).coerceAtLeast(0f)
                 }
+                if (Build.VERSION.SDK_INT >= 31) {
+                    val rightInset =
+                        (view.rootView.width - windowBounds.right).coerceAtLeast(0f)
+                    val bottomInset =
+                        (view.rootView.height - windowBounds.bottom).coerceAtLeast(0f)
+                    morph.reportScreenCorners(
+                        PlayerPanelCornerRadii(
+                            radius(
+                                RoundedCorner.POSITION_TOP_LEFT,
+                                windowBounds.left,
+                                windowBounds.top
+                            ),
+                            radius(
+                                RoundedCorner.POSITION_TOP_RIGHT,
+                                rightInset,
+                                windowBounds.top
+                            ),
+                            radius(
+                                RoundedCorner.POSITION_BOTTOM_RIGHT,
+                                rightInset,
+                                bottomInset
+                            ),
+                            radius(
+                                RoundedCorner.POSITION_BOTTOM_LEFT,
+                                windowBounds.left,
+                                bottomInset
+                            ),
+                        )
+                    )
+                } else {
+                    morph.reportScreenCorners(PlayerPanelCornerRadii.Zero)
+                }
+            }
+    ) {
+        AnimatedVisibility(
+            visibleState = visibilityState,
+            modifier = Modifier.fillMaxSize(),
+            enter = slideInHorizontally(
+                animationSpec = tween(ContentPageEnterMillis, easing = FastOutSlowInEasing),
+                initialOffsetX = { fullWidth -> direction * fullWidth / 5 },
+            ) + fadeIn(
+                animationSpec = tween(ContentPageEnterFadeMillis, easing = LinearOutSlowInEasing),
+            ),
+            exit = slideOutHorizontally(
+                animationSpec = tween(ContentPageExitMillis, easing = FastOutSlowInEasing),
+                targetOffsetX = { fullWidth -> direction * fullWidth / 5 },
+            ) + fadeOut(
+                animationSpec = tween(ContentPageExitFadeMillis, easing = LinearOutSlowInEasing),
+            ),
         ) {
-            MorphPanelSurface(
-                morph = morph,
-                appearance = appearance,
-                playerTheme = playerTheme,
-            )
-            MorphPlayerContent(
-                morph = morph,
-                playerTheme = playerTheme,
-            ) { content { collapse(0f) } }
-            MorphFlyingCover(morph = morph, appearance = appearance)
+            CompositionLocalProvider(LocalReadAloudMorph provides morph) {
+                ProvideThemeOverride(playerTheme) {
+                    content { requestClose() }
+                }
+            }
         }
     }
-
 }
 
 /**
