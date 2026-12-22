@@ -1,6 +1,6 @@
 <resources>
     <!--App-->
-    <string name="app_name">閲讀</string>
+    <string name="app_name">閱己</string>
     <string name="app_name_a">閲讀·A</string>
     <string name="receiving_shared_label">閲讀·搜尋</string>
     <string name="tip_perm_request_storage">閲讀需要訪問存儲卡權限，請前往「設定」—「應用程式權限」—開啟所需要的權限</string>
@@ -97,9 +97,7 @@
     <string name="offline_cache_t">離線緩存</string>
     <string name="offline_cache_s">緩存已選擇的章節到本地</string>
     <string name="change_origin">換源</string>
-    <string name="about_description">
-        \u3000\u3000這是一款使用 Kotlin 全新開發的開源的閲讀應用程式，歡迎你的加入。
-    </string>
+    <string name="about_description">閱己 · 自用版（基於 Legado MD3）</string>
     <string name="app_share_description">
         閲讀3.0下載地址：\nhttps://github.com/gedoor/legado/releases
     </string>
@@ -3193,4 +3191,28 @@
     <string name="dimensional_bookshelf_book_position">第 %1$d 本，共 %2$d 本</string>
     <string name="dimensional_bookshelf_previous_book">上一本</string>
     <string name="dimensional_bookshelf_next_book">下一本</string>
+    <string name="bookshelf_section_stagger">音視頻錯落</string>
+    <string name="audio_stagger">音訊錯落展示</string>
+    <string name="video_stagger">視頻錯落展示</string>
+    <string name="stagger_partial_layout_disabled">開啟後，部分佈局設定不生效</string>
+    <string name="stagger_episode_count">%d 集</string>
+    <string name="player_bg_dark">深色</string>
+    <string name="player_bg_light">淺色</string>
+    <string name="player_bg_follow">跟隨</string>
+    <string name="player_bg_auto">自動</string>
+    <string name="import_source_json_error">這是書源檔案，請到書源管理匯入</string>
+    <string name="import_placeholder_match_summary">匹配完成：成功 %1$d 本，失敗 %2$d 本</string>
+    <string name="import_placeholder_retry_success">匹配成功</string>
+    <string name="import_placeholder_retry_failed">重新匹配失敗</string>
+    <string name="import_placeholder_unmatched_toast">未匹配到書源</string>
+    <string name="import_placeholder_queued">已加入書架，正在背景匹配書源…</string>
+    <string name="import_placeholder_toast_matching">正在匹配書源，請稍候</string>
+    <string name="import_placeholder_toast_unmatched">未匹配到書源，是否重新匹配</string>
+    <string name="import_placeholder_retry_action">重新匹配</string>
+    <string name="player_prev_paragraph">上一段</string>
+    <string name="player_next_paragraph">下一段</string>
+    <string name="player_rewind_15">快退 15 秒</string>
+    <string name="player_forward_15">快進 15 秒</string>
+    <string name="timer_chapters_remaining">剩 %d 章</string>
+    <string name="import_placeholder_no_new_books">書單內的書都已在書架</string>
 </resources>

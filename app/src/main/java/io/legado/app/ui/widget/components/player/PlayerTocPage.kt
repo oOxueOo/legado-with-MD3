@@ -41,6 +41,8 @@ data class PlayerChapterUi(
     val title: String,
     val isVolume: Boolean,
     val tocLevel: Int,
+    /** 章节附加信息；音频书源里通常是时长，空则不展示。 */
+    val tag: String? = null,
 )
 
 /**
@@ -159,6 +161,17 @@ fun PlayerTocPage(
                                         LegadoTheme.typography.bodyMedium
                                     },
                                     maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            val tag = chapter.tag?.trim().orEmpty()
+                            if (tag.isNotEmpty()) {
+                                AppText(
+                                    text = tag,
+                                    modifier = Modifier.padding(start = 8.dp),
+                                    style = LegadoTheme.typography.labelSmall,
+                                    color = LegadoTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }

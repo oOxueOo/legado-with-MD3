@@ -37,6 +37,10 @@ data class BookshelfSettings(
     val bookshelfFolderLayoutListPortrait: Int = 1,
     val bookshelfFolderLayoutListLandscape: Int = 1,
     val bookshelfGridLayout: Int = 0,
+    /** 内置音频分组使用两列错落展示。 */
+    val audioStagger: Boolean = false,
+    /** 内置视频分组使用两列错落展示。 */
+    val videoStagger: Boolean = false,
     val bookshelfLayoutCompact: Boolean = false,
     val bookshelfListCoverCenter: Boolean = true,
     val bookshelfListIntroBelowContent: Boolean = false,

@@ -242,12 +242,12 @@ class BookRepository(
 
     suspend fun getLastReadBook(): Book? {
         return withContext(Dispatchers.IO) {
-            bookDao.lastReadBook
+            bookDao.lastReadBook?.takeIf { !it.isImportPending }
         }
     }
 
     suspend fun getLastReadBookForReader(): Book? = withContext(Dispatchers.IO) {
-        bookDao.lastReadBookForReader
+        bookDao.lastReadBookForReader?.takeIf { !it.isImportPending }
     }
 
     suspend fun replace(oldBook: Book, newBook: Book) {

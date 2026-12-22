@@ -209,6 +209,9 @@ fun RoundDropdownMenu(
             val popupContainerColor = if (engine == ComposeEngine.Coui) {
                 CouiMenuDefaults.style().colors.container
             } else LegadoTheme.colorScheme.surfaceContainerLow
+            val popupTypography = remember { Typography() }
+            val popupShapes = remember { Shapes() }
+            val popupMotionScheme = remember { MotionScheme.expressive() }
 
             DropdownMenu(
                 expanded = expanded,
@@ -221,9 +224,9 @@ fun RoundDropdownMenu(
                 ProvideAppDensity {
                     MaterialExpressiveTheme(
                         colorScheme = colorScheme,
-                        typography = Typography(),
-                        motionScheme = MotionScheme.expressive(),
-                        shapes = Shapes()
+                        typography = popupTypography,
+                        motionScheme = popupMotionScheme,
+                        shapes = popupShapes
                     ) {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(verticalSpacing)
@@ -299,6 +302,9 @@ fun RoundDropdownMenuLazy(
             val popupContainerColor = if (LegadoTheme.composeEngine == ComposeEngine.Coui) {
                 CouiMenuDefaults.style().colors.container
             } else LegadoTheme.colorScheme.surfaceContainerLow
+            val popupTypography = remember { Typography() }
+            val popupShapes = remember { Shapes() }
+            val popupMotionScheme = remember { MotionScheme.expressive() }
 
             DropdownMenu(
                 expanded = expanded,
@@ -311,9 +317,9 @@ fun RoundDropdownMenuLazy(
                 ProvideAppDensity {
                     MaterialExpressiveTheme(
                         colorScheme = colorScheme,
-                        typography = Typography(),
-                        motionScheme = MotionScheme.expressive(),
-                        shapes = Shapes()
+                        typography = popupTypography,
+                        motionScheme = popupMotionScheme,
+                        shapes = popupShapes
                     ) {
                         LazyMenuViewport(menuWidth, viewportHeight) {
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(verticalSpacing)) {

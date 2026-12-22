@@ -17,8 +17,8 @@ object ReadAloudSpeedLimit {
     /**
      * 把倍率上限换算成 `ttsSpeechRate` 的滑杆档位。
      *
-     * 滑杆档位与倍率的换算是 `(v + 5) / 10`，所以 8.0× 对应 75、8.5× 对应 80。
+     * 滑杆档位与倍率的换算是 `(v + 10) / 20`，所以 8.0× 对应 150、8.5× 对应 160。
      */
     fun sliderMax(maxSpeed: Float): Int =
-        ((maxSpeed * 10f) - 5f).roundToInt().coerceIn(0, 80)
+        ((maxSpeed * 20f) - 10f).roundToInt().coerceIn(0, 160)
 }

@@ -160,14 +160,23 @@ private fun Modifier.scalePageCorners(): Modifier {
         transitionSpec = { tween(ScaleDurationMillis, easing = LinearEasing) },
         label = "page-corner-progress",
     ) { state -> if (state == EnterExitState.Visible) 0f else 1f }
-    return graphicsLayer { applyPageCorner(corner.value) }
+    val cornerClipper = remember { PageCornerClipper() }
+    return graphicsLayer { cornerClipper.apply(this, corner.value) }
 }
 
-private fun GraphicsLayerScope.applyPageCorner(progress: Float) {
-    val p = progress.coerceIn(0f, 1f)
-    val step = (p * p * (3f - 2f * p) * PageCornerSteps).roundToInt()
-    shape = PageCornerShapes[step]
-    clip = step > 0
+private class PageCornerClipper {
+    private var lastScope: GraphicsLayerScope? = null
+    private var lastStep = -1
+
+    fun apply(scope: GraphicsLayerScope, progress: Float) {
+        val p = progress.coerceIn(0f, 1f)
+        val step = (p * p * (3f - 2f * p) * PageCornerSteps).roundToInt()
+        if (scope === lastScope && step == lastStep) return
+        lastScope = scope
+        lastStep = step
+        scope.shape = PageCornerShapes[step]
+        scope.clip = step > 0
+    }
 }
 
 @Composable
@@ -176,6 +185,7 @@ private fun Modifier.sidePushSurface(displayLeft: FloatState): Modifier {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val direction = if (rtl) -1f else 1f
     val scrimAlpha = if (LegadoTheme.isDark) 0.4f else 0.18f
+    val cornerClipper = remember { PageCornerClipper() }
     // The slide is applied to an ancestor by AnimatedContent. Compare positions in the same root.
     return onGloballyPositioned { position.floatValue = it.positionInRoot().x }
         .drawWithCache {
@@ -204,7 +214,10 @@ private fun Modifier.sidePushSurface(displayLeft: FloatState): Modifier {
             }
         }
         .graphicsLayer {
-            applyPageCorner(abs(position.floatValue - displayLeft.floatValue) / 14.dp.toPx())
+            cornerClipper.apply(
+                this,
+                abs(position.floatValue - displayLeft.floatValue) / 14.dp.toPx()
+            )
         }
         .drawWithContent {
             drawContent()

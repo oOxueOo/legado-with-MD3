@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Update
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -57,9 +60,18 @@ fun BookshelfCover(
     contentBlur: Dp = 0.dp,
     coverShadow: Shadow? = null,
     onImageLoaded: ((Image) -> Unit)? = null,
+    onImageAspectRatio: ((Float) -> Unit)? = null,
     /** 盖在封面上的叠加层（遮罩/点阵/锁标），必须渲染在共享节点内部 */
     overlayContent: (@Composable BoxScope.() -> Unit)? = null,
 ) {
+    val originHidden by remember(sharedCoverKey) {
+        derivedStateOf { BookCoverMorphAnchors.isOriginCoverHidden(sharedCoverKey) }
+    }
+    val originHiddenModifier = if (originHidden) {
+        Modifier.graphicsLayer { alpha = 0f }
+    } else {
+        Modifier
+    }
     Box(modifier = modifier) {
         CoilBookCover(
             name = name,
@@ -79,6 +91,7 @@ fun BookshelfCover(
             overlayContent = overlayContent,
             coverShadow = coverShadow,
             onImageLoaded = onImageLoaded,
+            onImageAspectRatio = onImageAspectRatio,
             badgeText = badgeText,
             showBadgeDot = showBadgeDot,
             leftBottomText = leftBottomText,
@@ -105,10 +118,7 @@ fun BookshelfCover(
                     .align(Alignment.TopEnd)
                     .padding(2.dp)
                     .then(overlayModifier)
-                    .graphicsLayer {
-                        alpha =
-                            if (BookCoverMorphAnchors.isOriginCoverHidden(sharedCoverKey)) 0f else 1f
-                    },
+                    .then(originHiddenModifier),
                 cornerRadius = 4.dp,
                 horizontalPadding = 4.dp,
                 verticalPadding = 2.dp
@@ -124,10 +134,7 @@ fun BookshelfCover(
                     .align(Alignment.BottomStart)
                     .padding(2.dp)
                     .then(overlayModifier)
-                    .graphicsLayer {
-                        alpha =
-                            if (BookCoverMorphAnchors.isOriginCoverHidden(sharedCoverKey)) 0f else 1f
-                    },
+                    .then(originHiddenModifier),
                 cornerRadius = 4.dp,
                 horizontalPadding = 4.dp,
                 verticalPadding = 2.dp
@@ -142,10 +149,7 @@ fun BookshelfCover(
                     .padding(horizontal = 4.dp, vertical = 6.dp)
                     .height(3.dp)
                     .then(overlayModifier)
-                    .graphicsLayer {
-                        alpha =
-                            if (BookCoverMorphAnchors.isOriginCoverHidden(sharedCoverKey)) 0f else 1f
-                    }
+                    .then(originHiddenModifier)
             )
         }
     }

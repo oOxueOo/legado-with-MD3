@@ -191,7 +191,9 @@ object Backup {
         val aes = BackupAES()
         FileUtils.delete(backupPath)
         writeListToJson(
-            appDb.bookDao.all.filterNot { BackupConfig.backupIgnoreLocalBook && it.isLocal },
+            appDb.bookDao.all.filterNot {
+                it.isImportPending || (BackupConfig.backupIgnoreLocalBook && it.isLocal)
+            },
             "bookshelf.json",
             backupPath,
         )

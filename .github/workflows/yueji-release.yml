@@ -1,0 +1,148 @@
+name: 阅己 Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: yueji-release
+  cancel-in-progress: false
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          submodules: true
+
+      - name: Read version
+        id: version
+        run: |
+          set -euo pipefail
+          PROPERTIES_FILE="./app/version.properties"
+          MAJOR=$(grep 'VERSION_MAJOR' "$PROPERTIES_FILE" | cut -d'=' -f2 | tr -d '[:space:]')
+          MINOR=$(grep 'VERSION_MINOR' "$PROPERTIES_FILE" | cut -d'=' -f2 | tr -d '[:space:]')
+          PATCH=$(grep 'VERSION_PATCH' "$PROPERTIES_FILE" | cut -d'=' -f2 | tr -d '[:space:]')
+          VERSION="${MAJOR}.${MINOR}.${PATCH}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "版本号: ${VERSION}"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: 21
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare pinned UI forks
+        uses: ./.github/actions/prepare-ui-forks
+
+      - name: Clear 18PlusList.txt
+        run: echo "" > "$GITHUB_WORKSPACE/app/src/main/assets/18PlusList.txt"
+
+      - name: Configure release signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp "$GITHUB_WORKSPACE/.github/workflows/legado.jks" "$GITHUB_WORKSPACE/app/legado.jks"
+          {
+            echo ""
+            echo "RELEASE_STORE_FILE=legado.jks"
+            echo "RELEASE_STORE_PASSWORD=gedoor_legado"
+            echo "RELEASE_KEY_ALIAS=legado"
+            echo "RELEASE_KEY_PASSWORD=gedoor_legado"
+          } >> "$GITHUB_WORKSPACE/gradle.properties"
+
+      - name: Remove Aliyun mirrors (unreliable in CI)
+        run: sed -i '/maven.aliyun.com/d' settings.gradle
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+          run_install: false
+
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('modules/web/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      - name: Build Web
+        working-directory: modules/web
+        run: |
+          pnpm install
+          pnpm build
+
+      - name: Sync web build into app assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf app/src/main/assets/web/vue
+          cp -a modules/web/dist app/src/main/assets/web/vue
+          test -f app/src/main/assets/web/vue/index.html
+
+      - name: Build AppCore Release
+        env:
+          COMMIT_NUMBER: ${{ github.run_number }}
+          APP_VERSION_NAME: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          bash scripts/run-gradle-with-retry.sh ./gradlew assembleAppCoreRelease --no-configuration-cache
+
+      - name: Collect arm64 APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.version.outputs.version }}"
+          APK_DIR="$GITHUB_WORKSPACE/app/build/outputs/apk/appCore/release"
+          APK=$(find "$APK_DIR" -maxdepth 1 -name '*arm64-v8a*.apk' | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "未找到 arm64-v8a release APK"
+            ls -la "$APK_DIR" || true
+            exit 1
+          fi
+          mkdir -p "$GITHUB_WORKSPACE/release"
+          cp "$APK" "$GITHUB_WORKSPACE/release/阅己_MD3_${VERSION}_arm64-v8a.apk"
+          ls -lh "$GITHUB_WORKSPACE/release"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: yueji-release-${{ steps.version.outputs.version }}
+          path: release/*.apk
+          if-no-files-found: error
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.version }}
+          name: 阅己 ${{ steps.version.outputs.version }}
+          body: |
+            ## 阅己 ${{ steps.version.outputs.version }}
+
+            阅己 MD3 自用版首个安装包（arm64-v8a，单个 release 包）。
+          prerelease: false
+          files: release/*.apk
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

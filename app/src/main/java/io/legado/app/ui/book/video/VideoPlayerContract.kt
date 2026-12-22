@@ -128,6 +128,7 @@ sealed interface VideoPlayerIntent {
 
     /** 触发书源的自定义按钮回调，回调里可以弹 HTML/Toast。 */
     data object RunCustomButton : VideoPlayerIntent
+    data class IntroButtonClick(val name: String, val click: String) : VideoPlayerIntent
 
     /** 长按加速期间临时提速，松手恢复常驻倍速。 */
     data class LongPressSpeed(val active: Boolean) : VideoPlayerIntent
@@ -158,5 +159,13 @@ sealed interface VideoPlayerEffect {
         val source: BookSource,
         val book: Book,
         val chapter: BookChapter?,
+    ) : VideoPlayerEffect
+
+    /** 简介按钮 `@onclick` 脚本，由宿主用书源上下文执行。 */
+    data class RunIntroJs(
+        val name: String,
+        val click: String,
+        val source: BookSource,
+        val book: Book,
     ) : VideoPlayerEffect
 }

@@ -63,6 +63,8 @@ object PreferKey {
     const val bookshelfListIntroBelowContent = "bookshelfListIntroBelowContent"
     const val bookshelfShowDivider = "bookshelfShowDivider"
     const val bookshelfGridLayout = "bookshelfGridLayout"
+    const val audioStagger = "audioStagger"
+    const val videoStagger = "videoStagger"
     const val bookshelfSort = "bookshelfSort"
     const val bookExportFileName = "bookExportFileName"
     const val bookImportFileName = "bookImportFileName"
@@ -183,7 +185,6 @@ object PreferKey {
     const val defaultReadAloudInterface = "defaultReadAloudInterface"
     const val readAloudPlayerBgMode = "readAloudPlayerBgMode"
     const val audioPlayBgMode = "audioPlayBgMode"
-    const val audioPlayCoverRatio = "audioPlayCoverRatio"
     const val showLastUpdateTime = "showLastUpdateTime"
     const val showWaitUpCount = "showWaitUpCount"
     const val clearWebViewData = "clearWebViewData"
@@ -544,15 +545,8 @@ object ReadMenuBlurStyle {
 }
 
 object ReadAloudBgMode {
-    const val Solid = 0
-    const val Blur = 1
-    const val FlowingLight = 2
-    const val Transparent = 3
-}
-
-object CoverRatio {
-    const val Square = 0
-    const val Circle = 1
-    const val Book = 2
-    const val Unrestricted = 3
+    const val Dark = 0
+    const val Light = 1
+    const val Follow = 2
+    const val Auto = 3
 }

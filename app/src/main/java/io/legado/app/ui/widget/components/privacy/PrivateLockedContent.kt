@@ -20,6 +20,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
@@ -124,11 +127,14 @@ fun PrivateLockedCover(
     val blurEnabled = blurRadius > 0.dp
     val useRuntimeBlur = blurEnabled && RuntimeBlurSupported
     val useCoilBlur = blurEnabled && !RuntimeBlurSupported
+    val originHidden by remember(sharedCoverKey) {
+        derivedStateOf { BookCoverMorphAnchors.isOriginCoverHidden(sharedCoverKey) }
+    }
     Box(
         modifier = modifier
-            .graphicsLayer {
-                alpha = if (BookCoverMorphAnchors.isOriginCoverHidden(sharedCoverKey)) 0f else 1f
-            }
+            .then(
+                if (originHidden) Modifier.graphicsLayer { alpha = 0f } else Modifier
+            )
             .then(
                 with(sharedTransitionScope) {
                     if (this != null && animatedVisibilityScope != null && sharedCoverKey != null) {

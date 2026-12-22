@@ -34,6 +34,7 @@ import io.legado.app.R
 import io.legado.app.domain.model.settings.ReadAloudTimerMode
 import io.legado.app.domain.model.readaloud.ReadAloudSpeedLimit
 import io.legado.app.ui.book.read.ReadBookIntent
+import io.legado.app.ui.book.readaloud.player.formatReadAloudSpeedLabel
 import io.legado.app.ui.book.read.ReadBookUiState
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.widget.components.button.series.MediumTonalButton
@@ -170,6 +171,7 @@ fun ReadAloudContent(
             value = speedValue.toFloat(),
             valueRange = 0f..speedMax.toFloat(),
             steps = speedMax - 1,
+            valueFormat = { "${formatReadAloudSpeedLabel(it.roundToInt().coerceAtMost(speedMax))}X" },
             enabled = !state.readAloudTtsFollowSys,
             // 拖动中写设置会与外部 value 回流打架（滑块来回跳），松手才提交
             onValueChange = { speechRatePreview = it },

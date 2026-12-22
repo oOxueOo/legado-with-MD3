@@ -2,6 +2,8 @@ package io.legado.app.ui.book.info
 
 internal const val BOOK_INFO_COVER_WIDTH_DP = 112f
 internal const val BOOK_INFO_COVER_DEFAULT_ASPECT_RATIO = 5f / 7f
+internal const val BOOK_INFO_COVER_MAX_WIDTH_DP = 270f
+internal const val BOOK_INFO_COVER_MAX_HEIGHT_DP = 150f
 
 // clamp 上下限由搜索列表的 80~140dp 按 72→112 宽度等比换算而来：
 // 同一张封面在列表与详情页即使同时触底 clamp，两端宽高比仍一致，
@@ -17,4 +19,20 @@ internal fun bookInfoCoverHeightDp(aspectRatio: Float): Float {
     val minHeight = REFERENCE_MIN_COVER_HEIGHT_DP * BOOK_INFO_COVER_WIDTH_DP / REFERENCE_COVER_WIDTH_DP
     val maxHeight = REFERENCE_MAX_COVER_HEIGHT_DP * BOOK_INFO_COVER_WIDTH_DP / REFERENCE_COVER_WIDTH_DP
     return (BOOK_INFO_COVER_WIDTH_DP / safeAspectRatio).coerceIn(minHeight, maxHeight)
+}
+
+/**
+ * 详情页顶部动态封面尺寸：最大边界 270×150dp，按真实宽高比完整显示不裁切。
+ * 返回 Pair(宽, 高)，单位 dp。
+ */
+internal fun bookInfoCoverDisplaySizeDp(aspectRatio: Float): Pair<Float, Float> {
+    val safeAspectRatio =
+        if (aspectRatio.isFinite() && aspectRatio > 0f) aspectRatio
+        else BOOK_INFO_COVER_DEFAULT_ASPECT_RATIO
+    val widthAtMaxHeight = BOOK_INFO_COVER_MAX_HEIGHT_DP * safeAspectRatio
+    return if (widthAtMaxHeight <= BOOK_INFO_COVER_MAX_WIDTH_DP) {
+        widthAtMaxHeight to BOOK_INFO_COVER_MAX_HEIGHT_DP
+    } else {
+        BOOK_INFO_COVER_MAX_WIDTH_DP to (BOOK_INFO_COVER_MAX_WIDTH_DP / safeAspectRatio)
+    }
 }

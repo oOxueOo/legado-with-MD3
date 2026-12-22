@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -372,9 +373,13 @@ fun CoilBookCover(
         Modifier
     } else {
         val coilDensity = LocalDensity.current
-        Modifier.graphicsLayer {
-            alpha = if (BookCoverMorphAnchors.isOriginCoverHidden(sharedCoverKey)) 0f else 1f
+        val originHidden by remember(sharedCoverKey) {
+            derivedStateOf { BookCoverMorphAnchors.isOriginCoverHidden(sharedCoverKey) }
         }
+        Modifier
+            .then(
+                if (originHidden) Modifier.graphicsLayer { alpha = 0f } else Modifier
+            )
             .onGloballyPositioned { coordinates ->
                 BookCoverMorphAnchors.report(
                     key = sharedCoverKey,
@@ -500,10 +505,14 @@ internal fun rememberSharedCoverTransitionShape(
 
     val transition = animatedVisibilityScope.transition
     val startRadius = sharedCoverRadiusCache[sharedCoverKey] ?: radius
-    val animatedRadius = transition.animateFloat(
-        label = "book-cover-corner-radius"
-    ) { state ->
-        if (state == EnterExitState.Visible) radius.value else startRadius.value
+    val animatedRadius = if (startRadius == radius) {
+        null
+    } else {
+        transition.animateFloat(
+            label = "book-cover-corner-radius"
+        ) { state ->
+            if (state == EnterExitState.Visible) radius.value else startRadius.value
+        }
     }
 
     LaunchedEffect(
@@ -525,6 +534,9 @@ internal fun rememberSharedCoverTransitionShape(
         }
     }
 
+    if (animatedRadius == null) {
+        return remember(radius) { RoundedCornerShape(radius) }
+    }
     return remember(animatedRadius, radius) { SharedCoverTransitionShape(animatedRadius) }
 }
 

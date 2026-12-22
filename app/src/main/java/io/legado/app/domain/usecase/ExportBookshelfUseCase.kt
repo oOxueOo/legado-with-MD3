@@ -24,7 +24,7 @@ class ExportBookshelfUseCase(
                     val writer = JsonWriter(OutputStreamWriter(out, "UTF-8"))
                     writer.setIndent("  ")
                     writer.beginArray()
-                    items.forEach {
+                    items.filterNot { it.book.isImportPending }.forEach {
                         val bookMap = hashMapOf<String, String?>()
                         bookMap["name"] = it.book.name
                         bookMap["author"] = it.book.author
@@ -47,7 +47,7 @@ class ExportBookshelfUseCase(
                 val writer = JsonWriter(OutputStreamWriter(out, "UTF-8"))
                 writer.setIndent("  ")
                 writer.beginArray()
-                items.forEach {
+                items.filterNot { it.book.isImportPending }.forEach {
                     val bookMap = hashMapOf<String, String?>()
                     bookMap["name"] = it.book.name
                     bookMap["author"] = it.book.author
@@ -65,7 +65,7 @@ class ExportBookshelfUseCase(
     suspend fun exportToJson(items: List<BookUiItem>): Result<String> =
         withContext(Dispatchers.IO) {
             kotlin.runCatching {
-                val list = items.map {
+                val list = items.filterNot { it.book.isImportPending }.map {
                     val bookMap = hashMapOf<String, String?>()
                     bookMap["name"] = it.book.name
                     bookMap["author"] = it.book.author

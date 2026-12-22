@@ -386,6 +386,10 @@ fun AppModalBottomSheet(
             }
         }
         ComposeEngine.Oxygen, ComposeEngine.Material, ComposeEngine.Mochi, ComposeEngine.Coui -> {
+            // 主题参数跨开关复用，避免每次打开面板当帧重新构造整套 Typography / Shapes。
+            val sheetTypography = remember { Typography() }
+            val sheetShapes = remember { Shapes() }
+            val sheetMotionScheme = remember { MotionScheme.expressive() }
             if (show) {
                 val sheetState = rememberBottomSheetState(
                     initialValue = Hidden,
@@ -399,9 +403,9 @@ fun AppModalBottomSheet(
 
                 MaterialExpressiveTheme(
                     colorScheme = colorScheme,
-                    typography = Typography(),
-                    motionScheme = MotionScheme.expressive(),
-                    shapes = Shapes()
+                    typography = sheetTypography,
+                    motionScheme = sheetMotionScheme,
+                    shapes = sheetShapes
                 ) {
                     ModalBottomSheet(
                         onDismissRequest = onDismissRequest,

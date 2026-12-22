@@ -1242,6 +1242,7 @@ abstract class BaseReadAloudService : BaseService(),
                 val chapters = PlaybackTimer.normalizeChapters(ReadConfig.readAloudTimerChapters)
                 synchronized(finishChapterTimerLock) { chapterQuota = chapters.takeIf { it > 0 } }
                 sessionStore.updateTimer(PlaybackTimer.MIN_MINUTES)
+                sessionStore.updateTimerChapters(chapters)
                 if (chapters > 0) {
                     toastOnUi(appCtx.getString(R.string.timer_chapters, chapters))
                 }
@@ -1297,7 +1298,10 @@ abstract class BaseReadAloudService : BaseService(),
         upReadAloudNotification()
         dsJob?.cancel()
         dsJob = null
-        if (timeMinute == PlaybackTimer.MIN_MINUTES) return
+        if (timeMinute == PlaybackTimer.MIN_MINUTES) {
+            AppConfigStore.putInt(PreferKey.ttsTimer, 0)
+            return
+        }
         dsJob = lifecycleScope.launch {
             while (isActive) {
                 delay(60000)
@@ -1319,6 +1323,7 @@ abstract class BaseReadAloudService : BaseService(),
                         }
                     }
                     if (timeMinute == PlaybackTimer.MIN_MINUTES) {
+                        AppConfigStore.putInt(PreferKey.ttsTimer, 0)
                         if (!finishChapter) {
                             ReadAloud.stop(this@BaseReadAloudService)
                         }
@@ -1925,6 +1930,9 @@ abstract class BaseReadAloudService : BaseService(),
             if (decision.remainingChapters != null) {
                 chapterQuota = decision.remainingChapters
                 sessionStore.updateTimerChapters(decision.remainingChapters ?: 0)
+                if (decision.remainingChapters == 0) {
+                    AppConfigStore.putInt(PreferKey.readAloudTimerChapters, 0)
+                }
             }
             when (decision.action) {
                 ChapterCompletionAction.STOP -> {

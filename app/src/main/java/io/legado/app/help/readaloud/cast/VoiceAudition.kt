@@ -60,7 +60,7 @@ object VoiceAudition {
     /** 与 TTSReadAloudService.applyPreset 同源的全局语速，音色自身没配语速时用它。 */
     private fun globalSpeechRate(): Float = when {
         ReadConfig.ttsFollowSys -> 1f
-        else -> (ReadConfig.ttsSpeechRate + 5) / 10f
+        else -> (ReadConfig.ttsSpeechRate + 10) / 20f
     }
 
     /** 通用试听文本：用户在角色声音池里自定义过就用他的，否则用内置示例句。 */

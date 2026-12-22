@@ -98,22 +98,25 @@ object BookCoverMorphAnchors {
         leftBottomText: String? = null,
     ) {
         if (key.isNullOrBlank() || bounds.isEmpty) return
-        anchors[key] = BookCoverMorphAnchor(
-            bounds = bounds,
-            cornerRadiusPx = cornerRadiusPx,
-            bookName = bookName,
-            author = author,
-            coverPath = coverPath,
-            sourceOrigin = sourceOrigin,
-            bookUrl = bookUrl,
-            badgeText = badgeText,
-            showBadgeDot = showBadgeDot,
-            leftBottomText = leftBottomText,
+        val previous = anchors.put(
+            key,
+            BookCoverMorphAnchor(
+                bounds = bounds,
+                cornerRadiusPx = cornerRadiusPx,
+                bookName = bookName,
+                author = author,
+                coverPath = coverPath,
+                sourceOrigin = sourceOrigin,
+                bookUrl = bookUrl,
+                badgeText = badgeText,
+                showBadgeDot = showBadgeDot,
+                leftBottomText = leftBottomText,
+            )
         )
-        // 限制最大缓存容量，保留最近活跃的封面锚点
-        if (anchors.size > 80) {
+        // 只在新增 key 到达上限时清理一次；同一封面滑动时只是更新坐标，不能每帧全表扫描。
+        if (previous == null && anchors.size > 80) {
             val oldest = anchors.entries.minByOrNull { it.value.timestamp }?.key
-            if (oldest != null) anchors.remove(oldest)
+            if (oldest != null && oldest != key) anchors.remove(oldest)
         }
     }
 

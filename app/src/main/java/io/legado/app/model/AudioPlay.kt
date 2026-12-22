@@ -311,11 +311,16 @@ object AudioPlay : CoroutineScope by MainScope() {
     }
 
     fun adjustSpeed(adjust: Float) {
+        speed = adjust
         if (AudioPlayService.isRun) {
             context.startService<AudioPlayService> {
                 action = IntentAction.adjustSpeed
                 putExtra("adjust", adjust)
             }
+        } else {
+            // 服务未启动时也同步通知页面，避免倍速面板调完看起来没变化；
+            // 真正启动音频服务时 AudioPlayService 会读取 AudioPlay.speed 套用。
+            postEvent(EventBus.AUDIO_SPEED, adjust)
         }
     }
 

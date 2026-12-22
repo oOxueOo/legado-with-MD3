@@ -155,6 +155,9 @@ class AudioPlayService : BaseService(),
             .setSessionAvailable(PlaybackCapsuleSource.AudioBook, true)
         capsuleOverlayWindow = ReadAloudOverlayWindow(this, PlaybackCapsuleSource.AudioBook)
         exoPlayer.addListener(this)
+        // 服务晚于面板启动时，补上用户在开播前选好的倍速
+        playSpeed = AudioPlay.speed
+        runCatching { exoPlayer.setPlaybackSpeed(playSpeed) }
         AudioPlay.registerService(this)
         initBroadcastReceiver()
         upMediaMetadata()

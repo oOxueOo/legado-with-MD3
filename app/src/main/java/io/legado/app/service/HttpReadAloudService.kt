@@ -131,7 +131,7 @@ class HttpReadAloudService : BaseReadAloudService(),
     private var readAloudSettings: ReadAloudSettings = readAloudSettingsGateway.currentSettings
 
     private val speechRatePlay: Int
-        get() = if (readAloudSettings.ttsFollowSys) 5 else readAloudSettings.ttsSpeechRate
+        get() = if (readAloudSettings.ttsFollowSys) 10 else readAloudSettings.ttsSpeechRate
 
     /**
      * 全局语速倍率, 由设置里的朗读语速换算而来, 在播放端 (ExoPlayer) 变速,
@@ -141,7 +141,7 @@ class HttpReadAloudService : BaseReadAloudService(),
      * 8.0×；这里先按同一上限收敛，保证进度估算与 UI 显示的倍率一致。
      */
     private val globalPlaybackSpeed: Float
-        get() = ((speechRatePlay + 5) / 10f).coerceAtMost(PlaybackSpeedLimits.EXOPLAYER_MAX)
+        get() = ((speechRatePlay + 10) / 20f).coerceAtMost(PlaybackSpeedLimits.EXOPLAYER_MAX)
 
     /**
      * 源级合成语速倍率, 仅当源接口支持语速参数 ({{speakSpeed}}) 时影响返回的音频。
@@ -360,7 +360,7 @@ class HttpReadAloudService : BaseReadAloudService(),
     private val loadErrorHandlingPolicy by lazy {
         CustomLoadErrorHandlingPolicy()
     }
-    private var speechRate: Int = speechRatePlay + 5
+    private var speechRate: Int = speechRatePlay + 10
     private var downloadTask: Coroutine<*>? = null
     private var preDownloadJob: Job? = null
     private var playIndexJob: Job? = null

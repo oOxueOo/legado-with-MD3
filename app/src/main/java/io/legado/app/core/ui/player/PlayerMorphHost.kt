@@ -367,19 +367,30 @@ private fun MorphPanelSurface(
         ) {
             // 播放页背景（封面模糊 / 流光）按同一条交接曲线淡入：
             // 起点是胶囊的脸，展开后才是播放页背景，收起时原路退回胶囊。
-            PlayerBackground(
-                name = appearance.bookName,
-                author = appearance.author,
-                path = appearance.coverPath,
-                sourceOrigin = appearance.sourceOrigin,
-                bgMode = appearance.bgMode,
+            // 播放页内容自己的 PlayerBackground 在 veil>0 时开始叠上来（0.65 起完全不透明），
+            // 两层画面同源；veil 到 1 后宿主这层不再绘制，观感不变，同时避免展开后两张全屏
+            // 模糊背景一直叠着画（默认 Blur 模式下这是最重的一层 GPU 开销）。
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        alpha =
-                            if (morph.panelFrame() == null) 1f else computeMorphFaceBlend(morph.progress.value)
-                    },
-            )
+                    .drawWithContent {
+                        if (morph.veil < 1f) drawContent()
+                    }
+            ) {
+                PlayerBackground(
+                    name = appearance.bookName,
+                    author = appearance.author,
+                    path = appearance.coverPath,
+                    sourceOrigin = appearance.sourceOrigin,
+                    bgMode = appearance.bgMode,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha =
+                                if (morph.panelFrame() == null) 1f else computeMorphFaceBlend(morph.progress.value)
+                        },
+                )
+            }
         }
     }
 }

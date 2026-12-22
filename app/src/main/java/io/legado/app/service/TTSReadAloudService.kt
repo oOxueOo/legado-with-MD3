@@ -59,11 +59,11 @@ class TTSReadAloudService : BaseReadAloudService(), KoinComponent {
         // 跟随系统时引擎按系统设置的 TTS 默认速率播，这里仍报 1f：
         // 没有公开 API 能读引擎默认速率，媒体通知的进度/时长估算按 1× 折算是已知偏差，
         // 偏差随系统语速线性放大（见 BaseReadAloudService 的 mediaProgressPositionMs / seekToMediaPosition）
-        get() = if (ReadConfig.ttsFollowSys) 1f else (speechRateSetting + 5) / 10f
+        get() = if (ReadConfig.ttsFollowSys) 1f else (speechRateSetting + 10) / 20f
 
     private val readAloudSettingsGateway: ReadAloudSettingsGateway by inject()
     @Volatile
-    private var speechRateSetting: Int = 5
+    private var speechRateSetting: Int = 10
 
     private var textToSpeech: TextToSpeech? = null
     private var ttsInitFinish = false
@@ -759,7 +759,7 @@ class TTSReadAloudService : BaseReadAloudService(), KoinComponent {
         // 显式下发 1f 会把系统滑杆的设置覆盖掉。若之前下发过自定义语速，
         // 切换开关会经 upSpeechRate(reset=true) 重建引擎来恢复默认。
         if (!ReadConfig.ttsFollowSys) {
-            val rate = (speechRateSetting + 5) / 10f
+            val rate = (speechRateSetting + 10) / 20f
             if (rate != appliedSpeechRate) {
                 appliedSpeechRate = rate
                 tts.setSpeechRate(rate)
@@ -797,7 +797,7 @@ class TTSReadAloudService : BaseReadAloudService(), KoinComponent {
                 initTts()
             }
         } else {
-            val speechRate = (speechRateSetting + 5) / 10f
+            val speechRate = (speechRateSetting + 10) / 20f
             appliedSpeechRate = speechRate
             textToSpeech?.setSpeechRate(speechRate)
             upMediaMetadata()
@@ -1160,7 +1160,7 @@ internal fun cueSpeechPreset(
 ): CueSpeechPreset {
     // 跟随系统时全局语速为 null：引擎默认速率就是系统设置里的 TTS 语速，
     // 显式 setSpeechRate（哪怕 1f）会把它覆盖掉
-    val globalRate = if (followSys) null else (speechRateSetting + 5) / 10f
+    val globalRate = if (followSys) null else (speechRateSetting + 10) / 20f
     val baseRate = characterRate ?: globalRate
     return CueSpeechPreset(
         rate = baseRate?.let { VoiceEffectAudio.speedOf(effect, it) },

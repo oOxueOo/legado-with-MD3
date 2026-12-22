@@ -7,6 +7,9 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,25 +33,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Crop
-import androidx.compose.material.icons.filled.CropFree
-import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.filled.WbTwilight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,6 +59,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -68,13 +70,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
 import io.legado.app.R
-import io.legado.app.constant.CoverRatio
 import io.legado.app.constant.ReadAloudBgMode
 import io.legado.app.constant.Status
 import io.legado.app.core.ui.player.PlayerMorphAppearance
@@ -84,10 +86,11 @@ import io.legado.app.domain.model.PlaybackTimer
 import io.legado.app.model.AudioPlay
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.theme.hazeStyle.HazeLegado
-import io.legado.app.ui.util.rememberBlurBackdrop
 import io.legado.app.ui.widget.components.AppScaffold
 import io.legado.app.ui.widget.components.button.series.MediumPlainButton
 import io.legado.app.ui.widget.components.button.series.SmallAnimatedButton
+import io.legado.app.ui.widget.components.card.TextCard
+import io.legado.app.ui.widget.components.image.cover.cachedCoverAspectRatio
 import io.legado.app.ui.widget.components.icon.AppIcons
 import io.legado.app.ui.widget.components.log.AppLogSheet
 import io.legado.app.ui.widget.components.menu.AppAction
@@ -97,17 +100,16 @@ import io.legado.app.ui.widget.components.menu.AppMenuAnchor
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import io.legado.app.ui.widget.components.modalBottomSheet.AppModalBottomSheet
-import io.legado.app.ui.widget.components.modalBottomSheet.OptionCard
-import io.legado.app.ui.widget.components.modalBottomSheet.OptionSheet
 import io.legado.app.ui.widget.components.player.AnimatedPlayPauseButton
 import io.legado.app.ui.widget.components.player.PlayerAdjustmentSlider
 import io.legado.app.ui.widget.components.player.PlayerBackground
+import io.legado.app.ui.widget.components.player.PlayerCoverBadge
 import io.legado.app.ui.widget.components.player.PlayerProgressSlider
+import io.legado.app.ui.widget.components.player.PlayerSkipSecondsButton
 import io.legado.app.ui.widget.components.player.PlayerTocPage
 import io.legado.app.ui.widget.components.player.playerBgModeLabel
 import io.legado.app.ui.widget.components.text.AppText
 import kotlinx.coroutines.flow.first
-import top.yukonga.miuix.kmp.blur.layerBackdrop
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -125,16 +127,16 @@ fun AudioPlayScreenContent(
     )
     TrackPlayerMorphCoverPage(horizontalPagerState)
     val pagerHazeState = remember { HazeState() }
-    val hazeEnabled =
-        state.bgMode != ReadAloudBgMode.Solid && state.bgMode != ReadAloudBgMode.Transparent
-    val textBackdrop = rememberBlurBackdrop()
-    val flowingLightActive = state.bgMode == ReadAloudBgMode.FlowingLight
+    val isTocPage = horizontalPagerState.currentPage == 0
+    val hazeEnabled = !isTocPage
     val overlayHazeStyle = HazeLegado.ultraThinPlus(
         containerColor = LegadoTheme.colorScheme.surface,
     )
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val pageContentPadding = PaddingValues(
-        top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 88.dp,
-        bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 216.dp,
+        top = statusTop + 88.dp,
+        bottom = navBottom + 196.dp,
     )
     AppScaffold(
         modifier = modifier.fillMaxSize(),
@@ -227,13 +229,6 @@ fun AudioPlayScreenContent(
                                             icon = Icons.AutoMirrored.Filled.VolumeUp,
                                         )
                                     )
-                                    add(
-                                        AppAction(
-                                            id = "cover_ratio",
-                                            label = stringResource(R.string.audio_play_cover_ratio),
-                                            icon = Icons.Default.Crop,
-                                        )
-                                    )
                                     // 勾选态表达开关，而不是「当前选中项」
                                     add(
                                         AppAction(
@@ -273,8 +268,6 @@ fun AudioPlayScreenContent(
                                     onIntent(AudioPlayIntent.OpenSheet(AudioPlaySheet.SkipCredits))
 
                                 "gain" -> onIntent(AudioPlayIntent.OpenSheet(AudioPlaySheet.Gain))
-                                "cover_ratio" ->
-                                    onIntent(AudioPlayIntent.OpenSheet(AudioPlaySheet.CoverRatioOptions))
 
                                 "wake_lock" -> onIntent(AudioPlayIntent.ToggleWakeLock)
                                 "media_control" -> onIntent(AudioPlayIntent.ToggleMediaControl)
@@ -316,7 +309,7 @@ fun AudioPlayScreenContent(
                     .then(hazeModifier)
                     .pointerInput(Unit) { detectTapGestures(onTap = {}) }
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 PlayerProgressSlider(
@@ -348,7 +341,7 @@ fun AudioPlayScreenContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 16.dp, bottom = 4.dp),
+                        .padding(top = 8.dp, bottom = 0.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -358,6 +351,18 @@ fun AudioPlayScreenContent(
                         icon = Icons.Default.SkipPrevious,
                         contentDescription = stringResource(R.string.previous_chapter),
                     )
+                    val maxSeek = state.duration.takeIf { it > 0 } ?: Int.MAX_VALUE
+                    PlayerSkipSecondsButton(
+                        forward = false,
+                        onClick = {
+                            onIntent(
+                                AudioPlayIntent.SeekTo(
+                                    (state.position - 15_000).coerceIn(0, maxSeek)
+                                )
+                            )
+                        },
+                        contentDescription = stringResource(R.string.player_rewind_15),
+                    )
                     AnimatedPlayPauseButton(
                         isPlaying = state.isPlaying,
                         isLoading = state.isLoading,
@@ -366,6 +371,18 @@ fun AudioPlayScreenContent(
                         ),
                         onClick = { onIntent(AudioPlayIntent.TogglePlay) },
                         onLongClick = { onIntent(AudioPlayIntent.Stop) },
+                        fixedCircle = true,
+                    )
+                    PlayerSkipSecondsButton(
+                        forward = true,
+                        onClick = {
+                            onIntent(
+                                AudioPlayIntent.SeekTo(
+                                    (state.position + 15_000).coerceIn(0, maxSeek)
+                                )
+                            )
+                        },
+                        contentDescription = stringResource(R.string.player_forward_15),
                     )
                     MediumPlainButton(
                         onClick = { onIntent(AudioPlayIntent.NextChapter) },
@@ -377,8 +394,9 @@ fun AudioPlayScreenContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 16.dp, horizontal = 24.dp),
+                        .padding(top = 4.dp, bottom = 2.dp, horizontal = 16.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SmallAnimatedButton(
                         containerColor = Color.Transparent,
@@ -399,7 +417,7 @@ fun AudioPlayScreenContent(
                     SmallAnimatedButton(
                         containerColor = Color.Transparent,
                         checked = false,
-                        icon = Icons.Default.Speed,
+                        icon = Icons.Outlined.Speed,
                         text = stringResource(R.string.audio_play_speed),
                         contentDescription = stringResource(R.string.audio_play_speed),
                         onCheckedChange = {
@@ -409,7 +427,7 @@ fun AudioPlayScreenContent(
                     SmallAnimatedButton(
                         containerColor = Color.Transparent,
                         checked = false,
-                        icon = Icons.Default.Timer,
+                        icon = Icons.Outlined.Timer,
                         text = stringResource(R.string.set_timer),
                         contentDescription = stringResource(R.string.set_timer),
                         onCheckedChange = {
@@ -431,11 +449,6 @@ fun AudioPlayScreenContent(
                 path = state.coverPath,
                 sourceOrigin = state.sourceOrigin,
                 bgMode = state.bgMode,
-                modifier = if (flowingLightActive && textBackdrop != null) {
-                    Modifier.layerBackdrop(textBackdrop)
-                } else {
-                    Modifier
-                },
             )
             HorizontalPager(
                 state = horizontalPagerState,
@@ -443,13 +456,20 @@ fun AudioPlayScreenContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) { page ->
                 when (page) {
-                    0 -> PlayerTocPage(
-                        chapters = state.chapters,
-                        currentIndex = state.chapterIndex,
-                        isPaused = !state.isPlaying,
-                        onSelect = { onIntent(AudioPlayIntent.SelectChapter(it)) },
-                        contentPadding = pageContentPadding,
-                    )
+                    0 -> Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(bottom = navBottom + 196.dp)
+                            .clipToBounds()
+                    ) {
+                        PlayerTocPage(
+                            chapters = state.chapters,
+                            currentIndex = state.chapterIndex,
+                            isPaused = !state.isPlaying,
+                            onSelect = { onIntent(AudioPlayIntent.SelectChapter(it)) },
+                            contentPadding = PaddingValues(top = statusTop + 88.dp, bottom = 0.dp),
+                        )
+                    }
 
                     1 -> AudioCoverPage(state, pageContentPadding)
                     else -> AudioLyricPage(
@@ -471,11 +491,6 @@ fun AudioPlayScreenContent(
     AudioGainSheet(
         show = state.activeSheet == AudioPlaySheet.Gain,
         state = state,
-        onDismissRequest = { onIntent(AudioPlayIntent.DismissSheet) },
-        onIntent = onIntent,
-    )
-    AudioCoverRatioSheet(
-        show = state.activeSheet == AudioPlaySheet.CoverRatioOptions,
         onDismissRequest = { onIntent(AudioPlayIntent.DismissSheet) },
         onIntent = onIntent,
     )
@@ -651,52 +666,6 @@ private fun AudioGainSheet(
 }
 
 @Composable
-private fun AudioCoverRatioSheet(
-    show: Boolean,
-    onDismissRequest: () -> Unit,
-    onIntent: (AudioPlayIntent) -> Unit,
-) {
-    OptionSheet(
-        show = show,
-        onDismissRequest = onDismissRequest,
-        title = stringResource(R.string.audio_play_cover_ratio),
-    ) {
-        OptionCard(
-            icon = Icons.Default.CropSquare,
-            text = stringResource(R.string.cover_ratio_square),
-            onClick = {
-                onDismissRequest()
-                onIntent(AudioPlayIntent.SetCoverRatio(CoverRatio.Square))
-            },
-        )
-        OptionCard(
-            icon = Icons.Default.RadioButtonUnchecked,
-            text = stringResource(R.string.cover_ratio_circle),
-            onClick = {
-                onDismissRequest()
-                onIntent(AudioPlayIntent.SetCoverRatio(CoverRatio.Circle))
-            },
-        )
-        OptionCard(
-            icon = Icons.Default.Book,
-            text = stringResource(R.string.cover_ratio_book),
-            onClick = {
-                onDismissRequest()
-                onIntent(AudioPlayIntent.SetCoverRatio(CoverRatio.Book))
-            },
-        )
-        OptionCard(
-            icon = Icons.Default.CropFree,
-            text = stringResource(R.string.cover_ratio_unrestricted),
-            onClick = {
-                onDismissRequest()
-                onIntent(AudioPlayIntent.SetCoverRatio(CoverRatio.Unrestricted))
-            },
-        )
-    }
-}
-
-@Composable
 private fun AudioSpeedSheet(
     show: Boolean,
     state: AudioPlayUiState,
@@ -709,19 +678,47 @@ private fun AudioSpeedSheet(
         onDismissRequest = onDismissRequest,
         title = stringResource(R.string.audio_play_speed),
     ) {
+        FlowRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            AUDIO_SPEED_PRESETS.forEach { preset ->
+                val selected = abs(speedPreview - preset) < 0.001f
+                TextCard(
+                    text = "${formatAudioSpeedX(preset)}X",
+                    onClick = {
+                        speedPreview = preset
+                        onIntent(AudioPlayIntent.SetSpeed(preset))
+                    },
+                    backgroundColor = if (selected) {
+                        LegadoTheme.colorScheme.primaryContainer
+                    } else {
+                        LegadoTheme.colorScheme.surfaceContainer
+                    },
+                    contentColor = if (selected) {
+                        LegadoTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        LegadoTheme.colorScheme.onSurface
+                    },
+                )
+            }
+        }
         PlayerAdjustmentSlider(
             title = stringResource(R.string.audio_play_speed),
             value = speedPreview.coerceIn(AUDIO_SPEED_MIN, AUDIO_SPEED_MAX),
-            valueLabel = String.format(Locale.ROOT, "%.1fX", speedPreview),
+            valueLabel = "${formatAudioSpeedX(speedPreview)}X",
             startLabel = "0.5X",
             endLabel = "5.0X",
             enabled = state.status != Status.STOP,
-            onValueChange = { speedPreview = it },
+            onValueChange = { speedPreview = ((it / 0.05f).roundToInt() * 0.05f).coerceIn(AUDIO_SPEED_MIN, AUDIO_SPEED_MAX) },
             onValueChangeFinished = {
                 onIntent(AudioPlayIntent.SetSpeed(speedPreview))
             },
             valueRange = AUDIO_SPEED_MIN..AUDIO_SPEED_MAX,
-            steps = 44,
+            steps = 89,
         )
     }
 }
@@ -781,64 +778,105 @@ private fun AudioCoverPage(
     state: AudioPlayUiState,
     contentPadding: PaddingValues,
 ) {
+    val coverPath = state.coverPath
+    var aspectRatio by remember(coverPath) {
+        mutableFloatStateOf(
+            cachedCoverAspectRatio(coverPath)?.takeIf { it.isFinite() && it > 0f } ?: (3f / 4f)
+        )
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(contentPadding)
-            .padding(horizontal = 24.dp),
+            .padding(horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.TopCenter,
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentAlignment = Alignment.Center,
         ) {
-            val coverModifier = when (state.coverRatio) {
-                // 边长取 0.8×宽 与 0.55×高 的较小值：既放大封面，又保证下方文字始终有空间
-                CoverRatio.Square, CoverRatio.Circle ->
-                    Modifier.aspectRatio(1f)
-
-                CoverRatio.Book ->
-                    Modifier
-                        .fillMaxWidth(0.64f)
-                        .aspectRatio(5f / 7f)
-
-                else ->
-                    Modifier.fillMaxSize(0.64f)
+            val maxH = minOf(maxHeight, 456.dp)
+            val ratio = aspectRatio.coerceIn(0.2f, 5f)
+            val coverW = minOf(maxWidth, maxH * ratio)
+            val coverH = coverW / ratio
+            Box(
+                modifier = Modifier.size(coverW, coverH),
+                contentAlignment = Alignment.Center,
+            ) {
+                PlayerMorphCover(
+                    appearance = PlayerMorphAppearance(
+                        state.bookName, state.author, state.coverPath, state.sourceOrigin, state.bgMode,
+                    ),
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit,
+                    onImageAspectRatio = { raw ->
+                        if (raw.isFinite() && raw > 0f) {
+                            val next = raw.coerceIn(0.2f, 5f)
+                            if (abs(next - aspectRatio) / aspectRatio > 0.03f) aspectRatio = next
+                        }
+                    },
+                )
+                val badgePadding = maxOf(6.dp, minOf(10.dp, minOf(coverW, coverH) * 0.04f))
+                if (abs(state.speed - 1f) > 0.001f) {
+                    PlayerCoverBadge(
+                        text = "${formatAudioSpeedX(state.speed)}X",
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(badgePadding),
+                    )
+                }
+                if (state.timerMinutes > 0) {
+                    PlayerCoverBadge(
+                        text = stringResource(R.string.timer_m, state.timerMinutes),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(badgePadding),
+                    )
+                }
             }
-            PlayerMorphCover(
-                appearance = PlayerMorphAppearance(
-                    state.bookName, state.author, state.coverPath, state.sourceOrigin, state.bgMode,
-                ),
-                modifier = coverModifier,
-                circular = state.coverRatio == CoverRatio.Circle,
-            )
         }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
-            verticalArrangement = Arrangement.Center,
+                .padding(top = 12.dp, bottom = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             AppText(
                 text = state.bookName,
-                style = LegadoTheme.typography.titleLargeEmphasized,
+                fontSize = 18.sp,
+                lineHeight = 24.sp,
+                fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             AppText(
                 text = state.chapterTitle,
-                style = LegadoTheme.typography.titleMediumEmphasized,
-                color = LegadoTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(top = 4.dp),
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.Normal,
+                color = LegadoTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                maxLines = 3,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
 
+private val AUDIO_SPEED_PRESETS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f)
+
+private fun formatAudioSpeedX(value: Float): String {
+    val hundredths = (value * 100).roundToInt()
+    return when {
+        hundredths % 100 == 0 -> "${hundredths / 100}.0"
+        hundredths % 10 == 0 -> String.format(Locale.ROOT, "%.1f", value)
+        else -> String.format(Locale.ROOT, "%.2f", value)
+    }
+}
 
 private fun formatAudioTime(valueMs: Int): String {
     val totalSeconds = (valueMs / 1000).coerceAtLeast(0)

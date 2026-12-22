@@ -869,19 +869,20 @@ interface BookDao {
     @Query("SELECT * FROM books where type & :type > 0 and type & ${BookType.local} = 0")
     fun getByTypeOnLine(type: Int): List<Book>
 
-    @get:Query("SELECT * FROM books where type & ${BookType.text} > 0 ORDER BY durChapterTime DESC limit 1")
+    @get:Query("SELECT * FROM books where type & ${BookType.text} > 0 AND bookUrl NOT LIKE 'import-pending://%' ORDER BY durChapterTime DESC limit 1")
     val lastReadBook: Book?
 
     /** The reader shortcut can also open local comics, including older CBZ records. */
     @get:Query(
         """
         SELECT * FROM books
-        WHERE type & ${BookType.text} > 0
+        WHERE (type & ${BookType.text} > 0
            OR (
                (type & ${BookType.local} > 0 OR
                    (type = 0 AND (origin = '${BookType.localTag}' OR instr(origin, '${BookType.webDavTag}') = 1)))
                AND (type & ${BookType.image} > 0 OR lower(originName) LIKE '%.cbz')
-           )
+           ))
+          AND bookUrl NOT LIKE 'import-pending://%'
         ORDER BY durChapterTime DESC
         LIMIT 1
         """

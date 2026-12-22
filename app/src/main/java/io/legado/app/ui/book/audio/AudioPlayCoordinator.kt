@@ -78,6 +78,7 @@ class AudioPlayCoordinator(
                                 title = chapter.title,
                                 isVolume = chapter.isVolume,
                                 tocLevel = chapter.tocLevel,
+                                tag = chapter.tag,
                             )
                         }.toImmutableList()
                     }

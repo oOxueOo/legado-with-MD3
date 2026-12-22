@@ -41,10 +41,21 @@ fun Modifier.fadingEdge(
     gradientWidth: Dp = 24.dp,
     bleed: Dp = 0.dp
 ): Modifier = if (bleed <= 0.dp) {
-    graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+    // 两侧都没有渐隐时不必每帧开离屏缓冲：DstIn 的画笔在 alpha=1 时本来就是空操作。
+    // 关闭渐隐后立刻回到 Auto，避免列表/标签栏常驻一层 Offscreen 合成。
+    graphicsLayer {
+        val fading = leftAlpha.value > 0.001f || rightAlpha.value > 0.001f
+        compositingStrategy =
+            if (fading) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+    }
         .drawWithCache {
             val width = size.width
             if (width <= 0f) {
+                return@drawWithCache onDrawWithContent { drawContent() }
+            }
+            val left = leftAlpha.value
+            val right = rightAlpha.value
+            if (left <= 0.001f && right <= 0.001f) {
                 return@drawWithCache onDrawWithContent { drawContent() }
             }
             val gradientWidthPx = gradientWidth.toPx()
@@ -52,10 +63,10 @@ fun Modifier.fadingEdge(
             val rightStop = 1f - (gradientWidthPx / width)
             val brush = Brush.horizontalGradient(
                 colorStops = arrayOf(
-                    0f to Color.Black.copy(alpha = 1f - leftAlpha.value),
+                    0f to Color.Black.copy(alpha = 1f - left),
                     leftStop to Color.Black,
                     rightStop to Color.Black,
-                    1f to Color.Black.copy(alpha = 1f - rightAlpha.value)
+                    1f to Color.Black.copy(alpha = 1f - right)
                 ),
                 startX = 0f,
                 endX = width

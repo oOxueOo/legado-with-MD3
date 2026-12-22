@@ -20,7 +20,7 @@ class CueSpeechPresetTest {
         followSys: Boolean = false,
         characterRate: Float? = null,
         characterPitch: Float? = null,
-        speechRateSetting: Int = 5,
+        speechRateSetting: Int = 10,
         effect: VoiceEffectPreset? = null,
     ) = cueSpeechPreset(
         followSys = followSys,
@@ -32,7 +32,7 @@ class CueSpeechPresetTest {
 
     @Test
     fun notFollowSysUsesGlobalRateWhenCharacterHasNone() {
-        val result = preset(speechRateSetting = 8)
+        val result = preset(speechRateSetting = 16)
 
         assertEquals(1.3f, result.rate!!, 0.0001f)
         assertEquals(1f, result.pitch, 0.0001f)
@@ -55,7 +55,7 @@ class CueSpeechPresetTest {
 
     @Test
     fun characterRateWinsOverGlobalRate() {
-        val result = preset(speechRateSetting = 8, characterRate = 0.5f)
+        val result = preset(speechRateSetting = 16, characterRate = 0.5f)
 
         assertEquals(0.5f, result.rate!!, 0.0001f)
     }
@@ -77,7 +77,7 @@ class CueSpeechPresetTest {
     fun effectSpeedAndPitchApplyOnExplicitRate() {
         val result = preset(
             followSys = false,
-            speechRateSetting = 5,
+            speechRateSetting = 10,
             characterPitch = null,
             effect = effect(speed = 2f, pitch = 2f),
         )
@@ -102,15 +102,15 @@ class CueSpeechPresetTest {
 
     @Test
     fun globalRateAboveEffectSafetyRangeIsNotCapped() {
-        val result = preset(speechRateSetting = 80)
+        val result = preset(speechRateSetting = 160)
 
-        // 滑块 80 → (80 + 5) / 10 = 8.5×，不能被预设倍率范围 0.5..2.0 夹掉
+        // 滑块 160 → (160 + 10) / 20 = 8.5×，不能被预设倍率范围 0.5..2.0 夹掉
         assertEquals(8.5f, result.rate!!, 0.0001f)
     }
 
     @Test
     fun effectSpeedMultipliesHighGlobalRate() {
-        val result = preset(speechRateSetting = 30, effect = effect(speed = 1.25f))
+        val result = preset(speechRateSetting = 60, effect = effect(speed = 1.25f))
 
         // 3.5 × 1.25 = 4.375，预设倍率与全局语速保持相乘
         assertEquals(4.375f, result.rate!!, 0.0001f)
@@ -118,7 +118,7 @@ class CueSpeechPresetTest {
 
     @Test
     fun finalRateStopsAtPlaybackMax() {
-        val result = preset(speechRateSetting = 80, effect = effect(speed = 2f))
+        val result = preset(speechRateSetting = 160, effect = effect(speed = 2f))
 
         // 8.5 × 2 超过最终播放上限，只夹最终结果，预设编辑器仍按 0.5..2.0 校验
         assertEquals(8.5f, result.rate!!, 0.0001f)

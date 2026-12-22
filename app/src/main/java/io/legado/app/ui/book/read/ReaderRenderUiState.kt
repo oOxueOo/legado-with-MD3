@@ -23,6 +23,15 @@ class ReaderSessionViewModel : ViewModel() {
     private var pendingState = _uiState.value
     private var entranceSettled = false
 
+    /**
+     * 带封面共享转场的进入/退场期间，页面窗口等转场结束后再提交。
+     *
+     * 首屏正文一旦在 600ms 共享转场中途落进来，整页画布首次组合 + 大量文字绘制会正好卡在
+     * 动画帧上；先让共享面板平滑长到满屏，转场落定后再一次性挂画布。无共享转场的入口
+     * （通知、继续阅读等）保持立即发布。
+     */
+    var deferPageWindowUntilSettled: Boolean = false
+
     fun submit(state: ReaderRenderUiState) {
         pendingState = state.copy(redrawRevision = _uiState.value.redrawRevision)
         if (entranceSettled) _uiState.value = pendingState
@@ -41,10 +50,12 @@ class ReaderSessionViewModel : ViewModel() {
         _uiState.value = _uiState.value.copy(background = background)
     }
 
-    /** A prepared page may start fading in while the shared-bounds transition is still running. */
+    /** 共享封面转场期间先扣住页面窗口，转场落定后再一次性提交（见 [deferPageWindowUntilSettled]）。 */
     fun submitPageWindow(pageWindow: ReaderPageWindow) {
         pendingState = pendingState.copy(pageWindow = pageWindow)
-        _uiState.value = _uiState.value.copy(pageWindow = pageWindow)
+        if (!deferPageWindowUntilSettled || entranceSettled) {
+            _uiState.value = _uiState.value.copy(pageWindow = pageWindow)
+        }
     }
 
     fun onEntranceStateChanged(settled: Boolean) {

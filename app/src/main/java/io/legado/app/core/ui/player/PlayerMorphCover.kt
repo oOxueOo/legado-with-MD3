@@ -9,6 +9,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -38,6 +39,8 @@ fun PlayerMorphCover(
     appearance: PlayerMorphAppearance,
     modifier: Modifier = Modifier,
     circular: Boolean = false,
+    contentScale: ContentScale = ContentScale.Crop,
+    onImageAspectRatio: ((Float) -> Unit)? = null,
 ) {
     val morph = LocalReadAloudMorph.current
     val radiusPx = with(LocalDensity.current) { 8.dp.toPx() }
@@ -49,6 +52,8 @@ fun PlayerMorphCover(
         bookUrl = null,
         preferCache = true,
         showLoadingPlaceholder = morph == null,
+        contentScale = contentScale,
+        onImageAspectRatio = onImageAspectRatio,
         requestBuilder = { if (morph != null) size(coil3.size.Size(1024, 1024)) },
         modifier = modifier
             .onGloballyPositioned { coordinates ->

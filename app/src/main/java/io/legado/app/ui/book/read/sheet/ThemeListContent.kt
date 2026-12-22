@@ -533,7 +533,9 @@ fun ThemeListContent(
                                             Modifier
                                         }
                                     )
-                                    .graphicsLayer { alpha = if (isDragging) 0.5f else 1f },
+                                    .then(
+                                        if (isDragging) Modifier.graphicsLayer { alpha = 0.5f } else Modifier
+                                    ),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 StyleCard(

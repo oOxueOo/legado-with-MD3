@@ -4,9 +4,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -71,6 +74,8 @@ fun HtmlContent(
     onImageClick: (click: String) -> Unit = {},
     onImageLongClick: (source: String) -> Unit = {},
     imageModel: (String) -> Any? = { it },
+    /** 简介等场景使用紧凑按钮并允许同行横排；默认保持词典等页面原逐行样式。 */
+    compactButtons: Boolean = false,
 ) {
     val document = remember(html) { HtmlParser.parse(html) }
     val linkColor = LegadoTheme.colorScheme.primary
@@ -90,12 +95,14 @@ fun HtmlContent(
                     onImageClick = onImageClick,
                     onImageLongClick = onImageLongClick,
                     imageModel = imageModel,
+                    compactButtons = compactButtons,
                 )
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HtmlParagraphContent(
     paragraph: HtmlParagraph,
@@ -108,6 +115,7 @@ private fun HtmlParagraphContent(
     onImageClick: (click: String) -> Unit,
     onImageLongClick: (source: String) -> Unit,
     imageModel: (String) -> Any?,
+    compactButtons: Boolean,
 ) {
     if (paragraph.content.size == 1 && paragraph.content[0] is HtmlInline.HorizontalRule) {
         HorizontalDivider(
@@ -118,43 +126,66 @@ private fun HtmlParagraphContent(
         return
     }
     Column {
-        var runStart = 0
-        paragraph.content.forEachIndexed { index, inline ->
+        var cursor = 0
+        while (cursor < paragraph.content.size) {
+            val inline = paragraph.content[cursor]
             if (inline is HtmlInline.Button) {
-                if (index > runStart) {
-                    HtmlTextRun(
-                        inlines = paragraph.content.subList(runStart, index),
-                        paragraphIndex = paragraphIndex,
-                        maxWidthPx = maxWidthPx,
+                if (compactButtons) {
+                    val buttons = mutableListOf<HtmlInline.Button>()
+                    while (cursor < paragraph.content.size) {
+                        val item = paragraph.content[cursor]
+                        if (item is HtmlInline.Button) {
+                            buttons += item
+                            cursor++
+                        } else if (item is HtmlInline.Text && item.value.isBlank()) {
+                            cursor++
+                        } else {
+                            break
+                        }
+                    }
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        buttons.forEach { button ->
+                            HtmlButtonChip(
+                                button = button,
+                                baseStyle = baseStyle,
+                                interactive = interactive,
+                                onButtonClick = onButtonClick,
+                                compact = true,
+                            )
+                        }
+                    }
+                } else {
+                    HtmlButtonChip(
+                        button = inline,
                         baseStyle = baseStyle,
-                        linkColor = linkColor,
                         interactive = interactive,
-                        onImageClick = onImageClick,
-                        onImageLongClick = onImageLongClick,
-                        imageModel = imageModel,
+                        onButtonClick = onButtonClick,
                     )
+                    cursor++
                 }
-                HtmlButtonChip(
-                    button = inline,
+            } else {
+                val start = cursor
+                while (cursor < paragraph.content.size && paragraph.content[cursor] !is HtmlInline.Button) {
+                    cursor++
+                }
+                HtmlTextRun(
+                    inlines = paragraph.content.subList(start, cursor),
+                    paragraphIndex = paragraphIndex,
+                    maxWidthPx = maxWidthPx,
                     baseStyle = baseStyle,
+                    linkColor = linkColor,
                     interactive = interactive,
-                    onButtonClick = onButtonClick,
+                    onImageClick = onImageClick,
+                    onImageLongClick = onImageLongClick,
+                    imageModel = imageModel,
                 )
-                runStart = index + 1
             }
-        }
-        if (runStart < paragraph.content.size) {
-            HtmlTextRun(
-                inlines = paragraph.content.subList(runStart, paragraph.content.size),
-                paragraphIndex = paragraphIndex,
-                maxWidthPx = maxWidthPx,
-                baseStyle = baseStyle,
-                linkColor = linkColor,
-                interactive = interactive,
-                onImageClick = onImageClick,
-                onImageLongClick = onImageLongClick,
-                imageModel = imageModel,
-            )
         }
     }
 }
@@ -262,6 +293,7 @@ private fun HtmlButtonChip(
     baseStyle: TextStyle,
     interactive: Boolean,
     onButtonClick: (name: String, click: String) -> Unit,
+    compact: Boolean = false,
 ) {
     val baseSize = if (baseStyle.fontSize.value.isNaN()) 14.sp else baseStyle.fontSize
     val scaledSize = baseSize * 0.9f
@@ -281,11 +313,11 @@ private fun HtmlButtonChip(
     }
     Box(
         modifier = Modifier
-            .padding(vertical = 2.dp)
+            .then(if (compact) Modifier else Modifier.padding(vertical = 2.dp))
             .clip(RoundedCornerShape(8.dp))
             .background(LegadoTheme.colorScheme.surfaceContainer)
             .then(clickModifier)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(

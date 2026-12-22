@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
@@ -48,6 +49,8 @@ fun AnimatedPlayPauseButton(
     showContainer: Boolean = true,
     /** 图标/加载圈取色；不给就按主题容器色推。浮层上通常传白色。 */
     tint: Color = Color.Unspecified,
+    /** 音频/听书使用固定正圆与固定底色，只保留三角 ↔ 双竖线形变；视频保持原八瓣动画。 */
+    fixedCircle: Boolean = false,
 ) {
     val transition = updateTransition(targetState = isPlaying, label = "PlayerPlayPause")
     val morphProgress by transition.animateFloat(
@@ -58,14 +61,14 @@ fun AnimatedPlayPauseButton(
         transitionSpec = { tween(durationMillis = 300, easing = FastOutSlowInEasing) },
         label = "PlayerPlayPauseContainer",
     ) { playing ->
-        if (playing) LegadoTheme.colorScheme.primaryContainer
+        if (fixedCircle || playing) LegadoTheme.colorScheme.primaryContainer
         else LegadoTheme.colorScheme.secondaryContainer
     }
     val contentColor by transition.animateColor(
         transitionSpec = { tween(durationMillis = 300, easing = FastOutSlowInEasing) },
         label = "PlayerPlayPauseContent",
     ) { playing ->
-        if (playing) LegadoTheme.colorScheme.onPrimaryContainer
+        if (fixedCircle || playing) LegadoTheme.colorScheme.onPrimaryContainer
         else LegadoTheme.colorScheme.onSecondaryContainer
     }
     val interactionSource = remember { MutableInteractionSource() }
@@ -77,7 +80,8 @@ fun AnimatedPlayPauseButton(
             .semantics { this.contentDescription = contentDescription }
             .then(
                 if (showContainer) {
-                    Modifier.clip(playerButtonContainerShape(morphProgress))
+                    if (fixedCircle) Modifier.clip(CircleShape)
+                    else Modifier.clip(playerButtonContainerShape(morphProgress))
                 } else {
                     Modifier
                 }
@@ -93,7 +97,11 @@ fun AnimatedPlayPauseButton(
         if (showContainer) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val radius = min(size.width, size.height) / 2f
-                drawPath(playerButtonContainerPath(radius, morphProgress), containerColor)
+                if (fixedCircle) {
+                    drawCircle(color = containerColor, radius = radius)
+                } else {
+                    drawPath(playerButtonContainerPath(radius, morphProgress), containerColor)
+                }
             }
         }
         Canvas(modifier = Modifier.size(36.dp)) {

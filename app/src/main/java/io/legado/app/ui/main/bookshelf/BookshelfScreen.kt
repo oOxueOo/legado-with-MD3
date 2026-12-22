@@ -56,6 +56,12 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.items as staggeredItems
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
@@ -320,7 +326,32 @@ fun BookshelfScreen(
      * 闸门把刚验证过的用户再拦一次。
      */
     val openBook: (BookShelfItem, String?) -> Unit = { book, sharedCoverKey ->
-        onBookClick(book, sharedCoverKey)
+        val shelfBook = book.book
+        when {
+            shelfBook.isImportPendingMatching -> {
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        message = context.getString(R.string.import_placeholder_toast_matching),
+                        withDismissAction = true,
+                    )
+                }
+            }
+
+            shelfBook.isImportPendingUnmatched -> {
+                scope.launch {
+                    val result = snackbarHostState.showSnackbar(
+                        message = context.getString(R.string.import_placeholder_toast_unmatched),
+                        actionLabel = context.getString(R.string.import_placeholder_retry_action),
+                        withDismissAction = true,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        onIntent(BookshelfIntent.RetryImportPlaceholder(shelfBook.bookUrl))
+                    }
+                }
+            }
+
+            else -> onBookClick(book, sharedCoverKey)
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -432,9 +463,11 @@ fun BookshelfScreen(
     val folderGridState = rememberLazyGridState()
     val standaloneSearchGridState = rememberLazyGridState()
     val groupGridStates = mutableMapOf<Long, LazyGridState>()
+    val groupStaggeredGridStates = mutableMapOf<Long, LazyStaggeredGridState>()
     uiState.groups.forEach { group ->
         key(group.groupId) {
             groupGridStates[group.groupId] = rememberLazyGridState()
+            groupStaggeredGridStates[group.groupId] = rememberLazyStaggeredGridState()
         }
     }
     var revealHeaderForGroup by remember { mutableStateOf<Long?>(null) }
@@ -500,13 +533,22 @@ fun BookshelfScreen(
         bookGroupStyle == 2 && isInFolderRoot && !isUsingStandaloneSearchGroup
     LaunchedEffect(scrollToTopRequest) {
         if (scrollToTopRequest > 0L) {
-            val targetGridState = when {
-                isShowingFolderRoot -> folderGridState
-                isUsingStandaloneSearchGroup -> standaloneSearchGridState
-                else -> groupGridStates[currentGroupId]
+            val staggerTarget = when (currentGroupId) {
+                BookGroup.IdAudio -> uiState.settings.audioStagger
+                BookGroup.IdVideo -> uiState.settings.videoStagger
+                else -> false
             }
             try {
-                targetGridState?.animateScrollToItem(0)
+                if (staggerTarget && !isShowingFolderRoot && !isUsingStandaloneSearchGroup) {
+                    groupStaggeredGridStates[currentGroupId]?.animateScrollToItem(0)
+                } else {
+                    val targetGridState = when {
+                        isShowingFolderRoot -> folderGridState
+                        isUsingStandaloneSearchGroup -> standaloneSearchGridState
+                        else -> groupGridStates[currentGroupId]
+                    }
+                    targetGridState?.animateScrollToItem(0)
+                }
             } finally {
                 onScrollToTopRequestHandled(scrollToTopRequest)
             }
@@ -1120,13 +1162,21 @@ fun BookshelfScreen(
                                             group.groupId == uiState.selectedGroupId
                                         val books = uiState.visibleGroupBooks[group.groupId]
                                             ?: persistentListOf()
+                                        val isStaggeredGroup = when (group.groupId) {
+                                            BookGroup.IdAudio -> uiState.settings.audioStagger
+                                            BookGroup.IdVideo -> uiState.settings.videoStagger
+                                            else -> false
+                                        }
                                         val canReorderBooks = isEditMode &&
                                                 !uiState.isSearch &&
+                                                !isStaggeredGroup &&
                                                 (group.bookSort.takeIf { it >= 0 }
                                                     ?: uiState.bookshelfSort) == 3 &&
                                                 isSelectedGroup
                                         BookshelfPage(
                                             gridState = groupGridStates.getValue(group.groupId),
+                                            staggeredGridState = groupStaggeredGridStates[group.groupId],
+                                            useStaggeredLayout = isStaggeredGroup,
                                             paddingValues = paddingValues,
                                             bottomOverlayPadding = bottomOverlayPadding,
                                             diagonalViewportHeight = diagonalViewportHeight,
@@ -1845,6 +1895,8 @@ private fun PrivateGroupLockedPage(
 @Composable
 fun BookshelfPage(
     gridState: LazyGridState,
+    staggeredGridState: LazyStaggeredGridState? = null,
+    useStaggeredLayout: Boolean = false,
     paddingValues: PaddingValues,
     bottomOverlayPadding: Dp,
     diagonalViewportHeight: Dp,
@@ -2061,6 +2113,180 @@ fun BookshelfPage(
         } else {
             null
         }
+        if (useStaggeredLayout && staggeredGridState != null) {
+            LazyVerticalStaggeredGrid(
+                columns = StaggeredGridCells.Fixed(2),
+                state = staggeredGridState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .semantics {
+                        contentDescription = listContentDescription
+                        testTagsAsResourceId = true
+                    }
+                    .testTag("bookshelf_list")
+                    .then(
+                        with(sharedTransitionScope) {
+                            if (this != null) Modifier.skipToLookaheadSize() else Modifier
+                        }
+                    ),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = paddingValues.calculateTopPadding(),
+                    bottom = bookshelfPageBottomPadding(
+                        uiState.useRaisedBottomInset,
+                        bottomOverlayPadding,
+                    ),
+                ),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalItemSpacing = 16.dp,
+            ) {
+                if (leadingContent != null) {
+                    item(key = BookshelfLeadingItemKey, span = StaggeredGridItemSpan.FullLine) {
+                        leadingContent(diagonalHeight)
+                    }
+                }
+                staggeredItems(
+                    items = entries,
+                    key = { it.key },
+                    span = { entry ->
+                        if (entry is BookshelfEntry.Series || entry is BookshelfEntry.SeriesPanel) {
+                            StaggeredGridItemSpan.FullLine
+                        } else {
+                            StaggeredGridItemSpan.SingleLane
+                        }
+                    },
+                ) { entry ->
+                    if (entry is BookshelfEntry.SeriesPanel) {
+                        val panelSeries = entry.series
+                        BookshelfSeriesPanel(
+                            settings = uiState.settings,
+                            customTagColors = if (uiState.enableCustomTagColors) {
+                                uiState.customTagColors
+                            } else {
+                                persistentListOf()
+                            },
+                            series = panelSeries,
+                            columns = 2,
+                            adaptiveColumns = false,
+                            minCellWidthDp = 120f,
+                            spacing = 16.dp,
+                            edgeInset = 16.dp,
+                            layoutMode = 1,
+                            gridStyle = 0,
+                            immersive = false,
+                            isCompact = false,
+                            titleSmallFont = bookItemTitleSmallFont,
+                            titleCenter = false,
+                            titleMaxLines = 2,
+                            coverShadow = false,
+                            isLocked = uiState::isBookLocked,
+                            isUpdating = { uiState.updatingBooks.contains(it.book.bookUrl) },
+                            sharedTransitionScope = sharedTransitionScope,
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            sharedCoverSourceId = bookshelfSharedCoverSourceId(sharedCoverGroupId),
+                            onBookClick = { item, sharedCoverKey ->
+                                if (uiState.isBookLocked(item)) {
+                                    onLockedBookClick(item.book.bookUrl)
+                                } else {
+                                    onBookClick(item.book, sharedCoverKey)
+                                }
+                            },
+                            onBookLongClick = { item, sharedCoverKey ->
+                                onBookLongClick(item.book, sharedCoverKey)
+                            },
+                            onCollapse = { onSeriesExpandChange(null) },
+                            onPickCover = {
+                                coverTargetSeries = panelSeries.name
+                                coverPicker.launch("image/*")
+                            },
+                            onResetCover = { onSeriesSetCover(panelSeries.name, null) },
+                            onRename = { onSeriesRename(panelSeries.name) },
+                            onManageMembers = {
+                                onSeriesManage(panelSeries.members.mapTo(hashSetOf()) { it.book.bookUrl })
+                            },
+                            onDissolve = {
+                                onSeriesDissolve(panelSeries.name, panelSeries.members.size)
+                            },
+                        )
+                        return@staggeredItems
+                    }
+                    if (entry is BookshelfEntry.Series) {
+                        BookshelfSeriesCard(
+                            settings = uiState.settings,
+                            series = entry,
+                            previewBooks = remember(
+                                entry.members,
+                                uiState.privateAccess,
+                                uiState.privateSettings,
+                            ) {
+                                entry.members.filterNot { uiState.isBookLocked(it) }.take(4)
+                            },
+                            layoutMode = 1,
+                            gridStyle = 0,
+                            immersive = false,
+                            isCompact = false,
+                            titleSmallFont = bookItemTitleSmallFont,
+                            titleCenter = false,
+                            titleMaxLines = 2,
+                            coverShadow = false,
+                            expanded = expandedSeriesName == entry.name,
+                            onClick = {
+                                onSeriesExpandChange(
+                                    if (expandedSeriesName == entry.name) null else entry.name
+                                )
+                            },
+                            onPickCover = {
+                                coverTargetSeries = entry.name
+                                coverPicker.launch("image/*")
+                            },
+                            onResetCover = { onSeriesSetCover(entry.name, null) },
+                            onRename = { onSeriesRename(entry.name) },
+                            onManageMembers = {
+                                onSeriesManage(entry.members.mapTo(hashSetOf()) { it.book.bookUrl })
+                            },
+                            onDissolve = { onSeriesDissolve(entry.name, entry.members.size) },
+                        )
+                        return@staggeredItems
+                    }
+                    val bookUi = (entry as BookshelfEntry.Single).item
+                    val isSelected = selectedBookUrls.contains(bookUi.book.bookUrl)
+                    val sharedCoverKey = bookCoverSharedElementKey(
+                        bookUi.book.bookUrl,
+                        bookshelfSharedCoverSourceId(sharedCoverGroupId)
+                    )
+                    BookshelfStaggeredItem(
+                        settings = uiState.settings,
+                        customTagColors = if (uiState.enableCustomTagColors) {
+                            uiState.customTagColors
+                        } else {
+                            persistentListOf()
+                        },
+                        bookUi = bookUi,
+                        selected = isSelected,
+                        isEditMode = uiState.isEditMode,
+                        isUpdating = uiState.updatingBooks.contains(bookUi.book.bookUrl),
+                        locked = uiState.isBookLocked(bookUi),
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope,
+                        sharedCoverKey = sharedCoverKey,
+                        onClick = {
+                            if (uiState.isEditMode) {
+                                onToggleBookSelection(bookUi)
+                            } else if (uiState.isBookLocked(bookUi)) {
+                                onLockedBookClick(bookUi.book.bookUrl)
+                            } else {
+                                onBookClick(bookUi.book, sharedCoverKey)
+                            }
+                        },
+                        onLongClick = {
+                            // 编辑模式：点击勾选，长按始终进入详情页
+                            onBookLongClick(bookUi.book, sharedCoverKey)
+                        },
+                    )
+                }
+            }
+        } else {
         FastScrollLazyVerticalGrid(
             columns = gridCells,
             state = gridState,
@@ -2256,9 +2482,9 @@ fun BookshelfPage(
                                     Modifier
                                 }
                             )
-                            .graphicsLayer {
-                                alpha = if (isDragging) 0.5f else 1f
-                            },
+                            .then(
+                                if (isDragging) Modifier.graphicsLayer { alpha = 0.5f } else Modifier
+                            ),
                         layoutMode = bookshelfLayoutMode,
                         isSelected = isSelected,
                         gridStyle = bookItemGridStyle,
@@ -2289,18 +2515,14 @@ fun BookshelfPage(
                             null
                         } else {
                             {
-                                if (uiState.isEditMode) {
-                                    onToggleBookSelection(bookUi)
-                                } else {
-                                    // 长按一律进详情页：脱敏渲染在详情页内完成，
-                                    // 不给"长按只弹验证、进不去详情"的分叉
-                                    onBookLongClick(bookUi.book, sharedCoverKey)
-                                }
+                                // 编辑模式：点击勾选，长按始终进入详情页
+                                onBookLongClick(bookUi.book, sharedCoverKey)
                             }
                         }
                     )
                 }
             }
+        }
         }
     }
 }

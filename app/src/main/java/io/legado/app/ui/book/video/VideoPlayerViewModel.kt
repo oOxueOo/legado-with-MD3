@@ -207,6 +207,7 @@ class VideoPlayerViewModel : ViewModel() {
             )
 
             VideoPlayerIntent.RunCustomButton -> runCustomButton()
+            is VideoPlayerIntent.IntroButtonClick -> runIntroJs(intent.name, intent.click)
             is VideoPlayerIntent.LongPressSpeed -> {
                 val speed = if (intent.active) {
                     VideoPlay.longPressSpeed / 10f
@@ -229,6 +230,12 @@ class VideoPlayerViewModel : ViewModel() {
         } else {
             _effects.tryEmit(effect(sourceUrl))
         }
+    }
+
+    private fun runIntroJs(name: String, click: String) {
+        val source = VideoPlay.bookSource ?: return
+        val book = VideoPlay.book ?: return
+        _effects.tryEmit(VideoPlayerEffect.RunIntroJs(name, click, source, book))
     }
 
     /** 自定义按钮：书源没声明按钮（或会话没有书源）时不做无意义回调。 */

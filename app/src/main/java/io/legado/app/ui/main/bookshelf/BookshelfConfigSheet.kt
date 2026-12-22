@@ -2,7 +2,6 @@ package io.legado.app.ui.main.bookshelf
 
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -77,8 +76,7 @@ fun BookshelfConfigSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .animateContentSize(),
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             PillHeaderDivider(title = stringResource(R.string.group))
@@ -129,6 +127,28 @@ fun BookshelfConfigSheet(
                 entryValues = arrayOf("0", "1"),
                 onValueChange = { value ->
                     onUpdate { it.copy(bookshelfSortOrder = value.toInt()) }
+                }
+            )
+
+            PillHeaderDivider(title = stringResource(R.string.bookshelf_section_stagger))
+
+            CompactSwitchSettingItem(
+                title = stringResource(R.string.audio_stagger),
+                checked = settings.audioStagger,
+                description = stringResource(R.string.stagger_partial_layout_disabled),
+                color = LegadoTheme.colorScheme.surface,
+                onCheckedChange = { value ->
+                    onUpdate { it.copy(audioStagger = value) }
+                }
+            )
+
+            CompactSwitchSettingItem(
+                title = stringResource(R.string.video_stagger),
+                checked = settings.videoStagger,
+                description = stringResource(R.string.stagger_partial_layout_disabled),
+                color = LegadoTheme.colorScheme.surface,
+                onCheckedChange = { value ->
+                    onUpdate { it.copy(videoStagger = value) }
                 }
             )
 

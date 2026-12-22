@@ -790,6 +790,9 @@ class BookshelfViewModel(
 
     init {
         viewModelScope.launch {
+            importBookshelfUseCase.recoverInterruptedPlaceholders()
+        }
+        viewModelScope.launch {
             delay(500)
             isInitialLoadingFlow.value = false
         }
@@ -858,6 +861,8 @@ class BookshelfViewModel(
             is BookshelfIntent.ExportToUri -> exportToUri(intent.uri, intent.books)
             is BookshelfIntent.UploadBookshelf -> uploadBookshelf(intent.books)
             is BookshelfIntent.ImportFromUri -> importBookshelf(intent.uri, intent.groupId)
+            is BookshelfIntent.RetryImportPlaceholder ->
+                importBookshelfUseCase.retryPlaceholder(intent.bookUrl)
             is BookshelfIntent.UpdateSetting -> viewModelScope.launch {
                 bookshelfSettingsGateway.update(intent.transform)
             }
@@ -1525,8 +1530,11 @@ class BookshelfViewModel(
             importBookshelfUseCase.import(str, groupId) {
                 loadingTextFlow.value = it
             }.getOrThrow()
-        }.onSuccess {
-            showMessage(R.string.success)
+        }.onSuccess { created ->
+            showMessage(
+                if (created > 0) R.string.import_placeholder_queued
+                else R.string.import_placeholder_no_new_books
+            )
         }.onError {
             showMessage(it.localizedMessage ?: "ERROR")
         }.onFinally {
@@ -1539,8 +1547,11 @@ class BookshelfViewModel(
             importBookshelfUseCase.import(uri, groupId) {
                 loadingTextFlow.value = it
             }.getOrThrow()
-        }.onSuccess {
-            showMessage(R.string.success)
+        }.onSuccess { created ->
+            showMessage(
+                if (created > 0) R.string.import_placeholder_queued
+                else R.string.import_placeholder_no_new_books
+            )
         }.onError {
             showMessage(it.localizedMessage ?: "ERROR")
         }.onFinally {

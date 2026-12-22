@@ -473,8 +473,21 @@ data class Book(
         appDb.bookDao.delete(this)
     }
 
+    /** 书单导入先上架的占位书，后续由后台匹配结果替换。 */
+    val isImportPending: Boolean
+        get() = bookUrl.startsWith(IMPORT_PENDING_PREFIX)
+
+    val isImportPendingMatching: Boolean
+        get() = isImportPending && originName == ORIGIN_NAME_MATCHING
+
+    val isImportPendingUnmatched: Boolean
+        get() = isImportPending && originName == ORIGIN_NAME_UNMATCHED
+
     @Suppress("ConstPropertyName")
     companion object {
+        const val IMPORT_PENDING_PREFIX = "import-pending://"
+        const val ORIGIN_NAME_MATCHING = "匹配中"
+        const val ORIGIN_NAME_UNMATCHED = "未匹配到书源"
         const val hTag = 2L
         const val rubyTag = 4L
         const val imgStyleDefault = "DEFAULT"

@@ -2,7 +2,7 @@
 <resources>
     <string name="oxygen_ui_engine" translatable="false">OxygenX</string>
     <!--App-->
-    <string name="app_name">Legado</string>
+    <string name="app_name">Yueji</string>
     <string name="app_name_a">Legado·A</string>
     <string name="receiving_shared_label">Legado·search</string>
     <string name="tip_perm_request_storage">Legado needs storage access to find and read books. Please go "App Settings" to allow "Storage Permission".</string>
@@ -178,9 +178,7 @@
     <string name="offline_cache_t">Offline cache</string>
     <string name="offline_cache_s">Cache the selected chapter(s) to Storage</string>
     <string name="change_origin">Change Origin</string>
-    <string name="about_description">
-        \u3000\u3000 This is an open source reading software newly developed by Kotlin, welcome to join us.
-    </string>
+    <string name="about_description">Yueji · Personal build (based on Legado MD3)</string>
     <string name="app_share_description">
         Legado (YueDu 3.0) download link：\n https://github.com/gedoor/legado/releases
     </string>
@@ -4106,4 +4104,28 @@
     <string name="dimensional_bookshelf_counter" translatable="false">%1$02d / %2$02d</string>
     <string name="dimensional_bookshelf_previous_book">Previous book</string>
     <string name="dimensional_bookshelf_next_book">Next book</string>
+    <string name="bookshelf_section_stagger">Audio / Video stagger</string>
+    <string name="audio_stagger">Stagger audio books</string>
+    <string name="video_stagger">Stagger video books</string>
+    <string name="stagger_partial_layout_disabled">Some layout settings are disabled when enabled</string>
+    <string name="stagger_episode_count">%d episodes</string>
+    <string name="player_bg_dark">Dark</string>
+    <string name="player_bg_light">Light</string>
+    <string name="player_bg_follow">Follow</string>
+    <string name="player_bg_auto">Auto</string>
+    <string name="import_source_json_error">This is a book source file. Import it in Book Sources.</string>
+    <string name="import_placeholder_match_summary">Matching finished: %1$d succeeded, %2$d failed</string>
+    <string name="import_placeholder_retry_success">Matched successfully</string>
+    <string name="import_placeholder_retry_failed">Retry matching failed</string>
+    <string name="import_placeholder_unmatched_toast">No matching book source found</string>
+    <string name="import_placeholder_queued">Added to bookshelf. Matching book sources in background…</string>
+    <string name="import_placeholder_toast_matching">Matching book source, please wait…</string>
+    <string name="import_placeholder_toast_unmatched">No matching book source found. Retry matching?</string>
+    <string name="import_placeholder_retry_action">Retry</string>
+    <string name="player_prev_paragraph">Previous paragraph</string>
+    <string name="player_next_paragraph">Next paragraph</string>
+    <string name="player_rewind_15">Rewind 15 seconds</string>
+    <string name="player_forward_15">Forward 15 seconds</string>
+    <string name="timer_chapters_remaining">%d chapters left</string>
+    <string name="import_placeholder_no_new_books">All books in this list are already on the bookshelf</string>
 </resources>

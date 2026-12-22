@@ -14,6 +14,8 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -43,9 +45,9 @@ import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.filled.WbTwilight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -62,6 +64,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -98,10 +102,12 @@ import io.legado.app.ui.widget.components.button.series.MediumPlainButton
 import io.legado.app.ui.widget.components.button.series.MediumTonalButton
 import io.legado.app.ui.widget.components.button.series.SmallAnimatedButton
 import io.legado.app.ui.widget.components.card.TextCard
+import io.legado.app.ui.widget.components.image.cover.cachedCoverAspectRatio
 import io.legado.app.ui.widget.components.modalBottomSheet.AppModalBottomSheet
 import io.legado.app.ui.widget.components.player.AnimatedPlayPauseButton
 import io.legado.app.ui.widget.components.player.PlayerAdjustmentSlider
 import io.legado.app.ui.widget.components.player.PlayerBackground
+import io.legado.app.ui.widget.components.player.PlayerCoverBadge
 import io.legado.app.ui.widget.components.player.PlayerProgressSlider
 import io.legado.app.ui.widget.components.player.PlayerTocPage
 import io.legado.app.ui.widget.components.player.playerBgModeLabel
@@ -130,33 +136,16 @@ fun ReadAloudPlayerScreenContent(
     TrackPlayerMorphCoverPage(horizontalPagerState)
     var isTextPageUserScrolling by remember { mutableStateOf(false) }
     val pagerHazeState = remember { HazeState() }
-    val hazeEnabled =
-        state.bgMode != ReadAloudBgMode.Solid && state.bgMode != ReadAloudBgMode.Transparent
-    val textBackdrop = rememberBlurBackdrop()
-    val flowingLightActive = state.bgMode == ReadAloudBgMode.FlowingLight
-    val flowingTextModifier = if (flowingLightActive && textBackdrop != null) {
-        // textureBlur 每次调用都会新建内部 effects lambda，元素 equals 必然失败，
-        // 节点会对每次重组重跑一遍效果管线。这里用 remembered 的颜色与 Modifier，
-        // 让所有引用它的文本共用同一个元素实例，重组时直接命中 equals 短路。
-        val flowingTextColors = BlurDefaults.blurColors(blendColors = flowingTextBlend())
-        remember(textBackdrop, flowingTextColors) {
-            Modifier.textureBlur(
-                backdrop = textBackdrop,
-                shape = RoundedCornerShape(4.dp),
-                blurRadius = 150f,
-                colors = flowingTextColors,
-                contentBlendMode = ComposeBlendMode.DstIn,
-            )
-        }
-    } else {
-        Modifier
-    }
+    val isTocPage = horizontalPagerState.currentPage == 0
+    val hazeEnabled = !isTocPage
     LaunchedEffect(horizontalPagerState.currentPage) {
         if (horizontalPagerState.currentPage != 2) isTextPageUserScrolling = false
     }
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val pageContentPadding = PaddingValues(
-        top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 88.dp,
-        bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 216.dp,
+        top = statusTop + 88.dp,
+        bottom = navBottom + 196.dp,
     )
     val overlayHazeStyle = HazeLegado.ultraThinPlus(
         containerColor = LegadoTheme.colorScheme.surface,
@@ -257,7 +246,7 @@ fun ReadAloudPlayerScreenContent(
                         .then(hazeModifier)
                         .pointerInput(Unit) { detectTapGestures(onTap = {}) }
                         .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(vertical = 8.dp),
+                        .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     PlayerProgressSlider(
@@ -290,19 +279,19 @@ fun ReadAloudPlayerScreenContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 16.dp, bottom = 4.dp),
+                            .padding(top = 8.dp, bottom = 0.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         MediumPlainButton(
-                            onClick = { onIntent(ReadAloudPlayerIntent.PreviousParagraph) },
-                            icon = Icons.Default.SkipPrevious,
-                            contentDescription = stringResource(R.string.prev_sentence),
-                        )
-                        MediumTonalButton(
                             onClick = { onIntent(ReadAloudPlayerIntent.PreviousChapter) },
-                            icon = Icons.Default.FastRewind,
+                            icon = Icons.Default.SkipPrevious,
                             contentDescription = stringResource(R.string.previous_chapter),
+                        )
+                        MediumPlainButton(
+                            onClick = { onIntent(ReadAloudPlayerIntent.PreviousParagraph) },
+                            icon = Icons.Default.FastRewind,
+                            contentDescription = stringResource(R.string.player_prev_paragraph),
                             modifier = Modifier.size(48.dp),
                         )
                         AnimatedPlayPauseButton(
@@ -311,24 +300,26 @@ fun ReadAloudPlayerScreenContent(
                             contentDescription = stringResource(
                                 if (state.isPaused) R.string.resume else R.string.pause
                             ),
-                        )
-                        MediumTonalButton(
-                            onClick = { onIntent(ReadAloudPlayerIntent.NextChapter) },
-                            icon = Icons.Default.FastForward,
-                            contentDescription = stringResource(R.string.next_chapter),
-                            modifier = Modifier.size(48.dp),
+                            fixedCircle = true,
                         )
                         MediumPlainButton(
                             onClick = { onIntent(ReadAloudPlayerIntent.NextParagraph) },
+                            icon = Icons.Default.FastForward,
+                            contentDescription = stringResource(R.string.player_next_paragraph),
+                            modifier = Modifier.size(48.dp),
+                        )
+                        MediumPlainButton(
+                            onClick = { onIntent(ReadAloudPlayerIntent.NextChapter) },
                             icon = Icons.Default.SkipNext,
-                            contentDescription = stringResource(R.string.next_sentence),
+                            contentDescription = stringResource(R.string.next_chapter),
                         )
                     }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 16.dp, horizontal = 16.dp),
+                            .padding(top = 4.dp, bottom = 2.dp, horizontal = 12.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         SmallAnimatedButton(
                             containerColor = Color.Transparent,
@@ -359,7 +350,7 @@ fun ReadAloudPlayerScreenContent(
                         SmallAnimatedButton(
                             containerColor = Color.Transparent,
                             checked = false,
-                            icon = Icons.Default.Speed,
+                            icon = Icons.Outlined.Speed,
                             text = stringResource(R.string.read_aloud_adjust_speed),
                             contentDescription = stringResource(R.string.read_aloud_adjust_speed),
                             onCheckedChange = {
@@ -369,7 +360,7 @@ fun ReadAloudPlayerScreenContent(
                         SmallAnimatedButton(
                             containerColor = Color.Transparent,
                             checked = false,
-                            icon = Icons.Default.Timer,
+                            icon = Icons.Outlined.Timer,
                             text = stringResource(R.string.set_timer),
                             contentDescription = stringResource(R.string.set_timer),
                             onCheckedChange = {
@@ -391,11 +382,6 @@ fun ReadAloudPlayerScreenContent(
                 path = state.coverPath,
                 sourceOrigin = state.sourceOrigin,
                 bgMode = state.bgMode,
-                modifier = if (flowingLightActive && textBackdrop != null) {
-                    Modifier.layerBackdrop(textBackdrop)
-                } else {
-                    Modifier
-                },
             )
             HorizontalPager(
                 state = horizontalPagerState,
@@ -403,24 +389,29 @@ fun ReadAloudPlayerScreenContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) { page ->
                 when (page) {
-                    0 -> PlayerTocPage(
-                        chapters = state.chapters,
-                        currentIndex = state.chapterIndex,
-                        isPaused = state.isPaused,
-                        onSelect = { onIntent(ReadAloudPlayerIntent.SelectChapter(it)) },
-                        contentPadding = pageContentPadding,
-                    )
+                    0 -> Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(bottom = navBottom + 196.dp)
+                            .clipToBounds()
+                    ) {
+                        PlayerTocPage(
+                            chapters = state.chapters,
+                            currentIndex = state.chapterIndex,
+                            isPaused = state.isPaused,
+                            onSelect = { onIntent(ReadAloudPlayerIntent.SelectChapter(it)) },
+                            contentPadding = PaddingValues(top = statusTop + 88.dp, bottom = 0.dp),
+                        )
+                    }
 
                     1 -> CoverPage(
                         state = state,
                         contentPadding = pageContentPadding,
-                        flowingTextModifier = flowingTextModifier,
                         onIntent = onIntent,
                     )
                     else -> ChapterTextPage(
                         state = state,
                         contentPadding = pageContentPadding,
-                        flowingTextModifier = flowingTextModifier,
                         onIntent = onIntent,
                         onUserScrollChanged = { isTextPageUserScrolling = it },
                     )
@@ -467,9 +458,14 @@ fun ReadAloudPlayerScreenContent(
 private fun CoverPage(
     state: ReadAloudPlayerUiState,
     contentPadding: PaddingValues,
-    flowingTextModifier: Modifier,
     onIntent: (ReadAloudPlayerIntent) -> Unit,
 ) {
+    val coverPath = state.coverPath
+    var aspectRatio by remember(coverPath) {
+        mutableFloatStateOf(
+            cachedCoverAspectRatio(coverPath)?.takeIf { it.isFinite() && it > 0f } ?: (3f / 4f)
+        )
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -477,18 +473,64 @@ private fun CoverPage(
             .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.TopCenter,
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 360.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            PlayerMorphCover(
-                appearance = PlayerMorphAppearance(
-                    state.bookName, state.author, state.coverPath, state.sourceOrigin, state.bgMode,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth(0.52f)
-                    .aspectRatio(5f / 7f),
-            )
+            val maxH = minOf(maxHeight, 360.dp)
+            val ratio = aspectRatio.coerceIn(0.2f, 5f)
+            val coverW = minOf(maxWidth, maxH * ratio)
+            val coverH = coverW / ratio
+            Box(
+                modifier = Modifier.size(coverW, coverH),
+                contentAlignment = Alignment.Center,
+            ) {
+                PlayerMorphCover(
+                    appearance = PlayerMorphAppearance(
+                        state.bookName, state.author, state.coverPath, state.sourceOrigin, state.bgMode,
+                    ),
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit,
+                    onImageAspectRatio = { raw ->
+                        if (raw.isFinite() && raw > 0f) {
+                            val next = raw.coerceIn(0.2f, 5f)
+                            if (abs(next - aspectRatio) / aspectRatio > 0.03f) aspectRatio = next
+                        }
+                    },
+                )
+                val badgePadding = maxOf(6.dp, minOf(10.dp, minOf(coverW, coverH) * 0.04f))
+                val speedRatio = (state.speed + 10) / 20f
+                if (!state.ttsFollowSys && abs(speedRatio - 1f) > 0.001f) {
+                    val speedMax = ReadAloudSpeedLimit.sliderMax(state.maxPlaybackSpeed)
+                    PlayerCoverBadge(
+                        text = "${formatReadAloudSpeedLabel(state.speed.coerceAtMost(speedMax))}X",
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(badgePadding),
+                    )
+                }
+                val timerBadgeText = when {
+                    state.timerMode == ReadAloudTimerMode.Chapter.storageValue &&
+                        state.timerChapters > 0 ->
+                        stringResource(R.string.timer_chapters_remaining, state.timerChapters)
+
+                    state.timerMode == ReadAloudTimerMode.Minute.storageValue &&
+                        state.timerMinutes > 0 ->
+                        stringResource(R.string.timer_m, state.timerMinutes)
+
+                    else -> null
+                }
+                if (timerBadgeText != null) {
+                    PlayerCoverBadge(
+                        text = timerBadgeText,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(badgePadding),
+                    )
+                }
+            }
         }
         AnimatedContent(
             targetState = state.currentText to state.nextText,
@@ -517,9 +559,7 @@ private fun CoverPage(
                     text = current.ifBlank {
                         stringResource(R.string.read_aloud_preparing_content)
                     },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(flowingTextModifier),
+                    modifier = Modifier.fillMaxWidth(),
                     style = LegadoTheme.typography.bodyLargeEmphasized,
                     color = LegadoTheme.colorScheme.onSurface,
                     minLines = 1,
@@ -533,8 +573,7 @@ private fun CoverPage(
                         text = next,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 8.dp)
-                            .then(flowingTextModifier),
+                            .padding(top = 8.dp),
                         style = LegadoTheme.typography.bodyMedium,
                         color = LegadoTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                         minLines = 1,
@@ -558,32 +597,6 @@ private fun CoverPage(
                 ),
                 onClick = { onIntent(ReadAloudPlayerIntent.OpenSheet(ReadAloudPlayerSheet.Voice)) },
             )
-            if (state.speed != 5) {
-                val speedMax = ReadAloudSpeedLimit.sliderMax(state.maxPlaybackSpeed)
-                TextCard(
-                    text = "${formatReadAloudSpeedLabel(state.speed.coerceAtMost(speedMax))}x",
-                    icon = Icons.Default.Speed,
-                    onClick = { onIntent(ReadAloudPlayerIntent.OpenSheet(ReadAloudPlayerSheet.Speed)) },
-                )
-            }
-            val timerRemainingText = when {
-                state.timerMode == ReadAloudTimerMode.Chapter.storageValue && state.timerChapters > 0 ->
-                    stringResource(R.string.timer_chapters, state.timerChapters)
-
-                state.timerMode == ReadAloudTimerMode.Minute.storageValue && state.timerMinutes > 0 ->
-                    stringResource(R.string.timer_m, state.timerMinutes)
-
-                else -> null
-            }
-            timerRemainingText?.let { timerText ->
-                TextCard(
-                    text = timerText,
-                    icon = Icons.Default.Timer,
-                    onClick = {
-                        onIntent(ReadAloudPlayerIntent.OpenSheet(ReadAloudPlayerSheet.Timer))
-                    },
-                )
-            }
         }
     }
 }
@@ -592,7 +605,6 @@ private fun CoverPage(
 private fun ChapterTextPage(
     state: ReadAloudPlayerUiState,
     contentPadding: PaddingValues,
-    flowingTextModifier: Modifier,
     onIntent: (ReadAloudPlayerIntent) -> Unit,
     onUserScrollChanged: (Boolean) -> Unit,
 ) {
@@ -700,8 +712,7 @@ private fun ChapterTextPage(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
                             .clickable { onIntent(ReadAloudPlayerIntent.SeekTo(line.chapterPosition)) }
-                            .padding(horizontal = 12.dp, vertical = 12.dp)
-                            .then(flowingTextModifier),
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
                         style = LegadoTheme.typography.titleLargeEmphasized,
                         color = if (active) LegadoTheme.colorScheme.onSurface
                         else LegadoTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
@@ -737,16 +748,46 @@ private fun ReadAloudSpeedSheet(
             },
         )
         Spacer(Modifier.height(8.dp))
+        FlowRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            READ_ALOUD_SPEED_PRESETS.forEach { presetSpeed ->
+                if (presetSpeed <= speedMax) {
+                    val selected = speedPreview.roundToInt() == presetSpeed
+                    TextCard(
+                        text = "${formatReadAloudSpeedLabel(presetSpeed)}X",
+                        onClick = {
+                            speedPreview = presetSpeed.toFloat()
+                            onIntent(ReadAloudPlayerIntent.SetSpeed(presetSpeed))
+                        },
+                        backgroundColor = if (selected) {
+                            LegadoTheme.colorScheme.primaryContainer
+                        } else {
+                            LegadoTheme.colorScheme.surfaceContainer
+                        },
+                        contentColor = if (selected) {
+                            LegadoTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            LegadoTheme.colorScheme.onSurface
+                        },
+                    )
+                }
+            }
+        }
         PlayerAdjustmentSlider(
             title = stringResource(R.string.read_aloud_adjust_speed),
             value = speedPreview.coerceIn(
                 READ_ALOUD_SPEED_MIN.toFloat(),
                 speedMax.toFloat(),
             ),
-            valueLabel = "${formatReadAloudSpeedLabel(speedPreview.roundToInt().coerceAtMost(speedMax))}x",
+            valueLabel = "${formatReadAloudSpeedLabel(speedPreview.roundToInt().coerceAtMost(speedMax))}X",
             startLabel = stringResource(R.string.fast_rewind),
             endLabel = stringResource(R.string.fast_forward),
-            onValueChange = { speedPreview = it },
+            onValueChange = { speedPreview = it.roundToInt().toFloat() },
             onValueChangeFinished = {
                 onIntent(
                     ReadAloudPlayerIntent.SetSpeed(
@@ -761,6 +802,8 @@ private fun ReadAloudSpeedSheet(
     }
 }
 
+private val READ_ALOUD_SPEED_PRESETS = listOf(5, 10, 15, 20, 25, 30, 40)
+
 @Composable
 private fun formatPosition(value: Int): String = if (value < 1000) {
     stringResource(R.string.read_aloud_position_chars, value)
@@ -769,27 +812,4 @@ private fun formatPosition(value: Int): String = if (value < 1000) {
 }
 
 private const val BOTTOM_BAR_RESTORE_DELAY_MILLIS = 650L
-
-@Composable
-private fun flowingTextBlend(): List<BlendColorEntry> {
-    val isDark = LegadoTheme.isDark
-    return remember(isDark) {
-        if (isDark) {
-            listOf(
-                BlendColorEntry(Color(0xe6a1a1a1), BlurBlendMode.ColorDodge),
-                BlendColorEntry(Color(0x4de6e6e6), BlurBlendMode.LinearLight),
-                BlendColorEntry(Color(0xff1af500), BlurBlendMode.Lab),
-            )
-        } else {
-            listOf(
-                BlendColorEntry(Color(0xcc4a4a4a), BlurBlendMode.ColorBurn),
-                BlendColorEntry(Color(0xff4f4f4f), BlurBlendMode.LinearLight),
-                BlendColorEntry(Color(0xff1af200), BlurBlendMode.Lab),
-            )
-        }
-    }
-}
-
-
-
 

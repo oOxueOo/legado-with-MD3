@@ -451,6 +451,7 @@ private fun BookInfoScreenContent(
                             book = book,
                             style = resolvedBackdropStyle,
                             usesDefaultCover = usesDefaultCover,
+                            sharedCoverKey = sharedCoverKey,
                             onNetworkCoverLoadError = onNetworkCoverLoadError,
                         )
                         AppPullToRefresh(
@@ -1165,6 +1166,7 @@ private fun BookInfoBackdrop(
     book: BookInfoBookUi,
     style: BookInfoBackdropStyle,
     usesDefaultCover: Boolean,
+    sharedCoverKey: String?,
     onNetworkCoverLoadError: (String?) -> Unit,
 ) {
     val backdropState = remember(
@@ -1204,7 +1206,9 @@ private fun BookInfoBackdrop(
                     author = currentBook.author,
                     path = currentBook.coverPath,
                     sourceOrigin = currentBook.sourceOrigin,
-                    memoryCacheKey = currentBook.coverPath?.let { "$it#book-info-backdrop" },
+                    // 与书架/详情页头图共用同一内存缓存键，避免转场里再解码一张不同键的
+                    // 模糊背景图；模糊后 24dp 的观感不变。
+                    sharedCoverKey = sharedCoverKey,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(480.dp)
@@ -1322,27 +1326,19 @@ private fun BookInfoHeader(
     val coverDescription = stringResource(R.string.a11y_book_cover_actions, book.name)
     val hiddenDescription = stringResource(R.string.private_hidden_label)
     val coverPath = if (usesDefaultCover) null else book.coverPath
-    // “限制封面比例”设置开启（默认）时固定 5:7，与旧版一致；关闭后按原图比例自适应
-    val allowCoverRatioAdapt =
-        !LocalAppUiConfiguration.current.cover.restrictCoverRatio
-    // 初始值优先取该封面已加载过的比例缓存，重进详情页不必先回弹 5:7 再等图重载
-    val coverAspectRatioState = remember(allowCoverRatioAdapt, book.bookUrl, coverPath) {
+    // 详情页顶部封面无视全局“限制封面比例”开关，始终按真实比例在天花板 270×150dp 内完整展示
+    // 初始值优先取该封面已加载过的比例缓存，重进详情页不必先回弹默认比例再等图重载
+    val coverAspectRatioState = remember(book.bookUrl, coverPath) {
         mutableFloatStateOf(
-            if (allowCoverRatioAdapt) {
-                cachedCoverAspectRatio(coverPath) ?: BOOK_INFO_COVER_DEFAULT_ASPECT_RATIO
-            } else {
-                BOOK_INFO_COVER_DEFAULT_ASPECT_RATIO
-            }
+            cachedCoverAspectRatio(coverPath) ?: BOOK_INFO_COVER_DEFAULT_ASPECT_RATIO
         )
     }
-    val coverHeightDp = bookInfoCoverHeightDp(
-        if (allowCoverRatioAdapt) coverAspectRatioState.floatValue
-        else BOOK_INFO_COVER_DEFAULT_ASPECT_RATIO
-    )
+    val (coverWidthDp, coverHeightDp) =
+        bookInfoCoverDisplaySizeDp(coverAspectRatioState.floatValue)
     // 比例合法性已在 BookCoverImage 上报前校验，这里直接写入
-    val onCoverImageAspectRatio: ((Float) -> Unit)? = if (allowCoverRatioAdapt) {
-        { aspectRatio -> coverAspectRatioState.floatValue = aspectRatio }
-    } else null
+    val onCoverImageAspectRatio: ((Float) -> Unit)? = { aspectRatio ->
+        coverAspectRatioState.floatValue = aspectRatio
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1367,14 +1363,13 @@ private fun BookInfoHeader(
             modifier = Modifier.padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
+            Box(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.Top,
+                contentAlignment = Alignment.Center,
             ) {
                 Box(
                     modifier = Modifier
-                        .width(BOOK_INFO_COVER_WIDTH_DP.dp)
+                        .width(coverWidthDp.dp)
                         .height(coverHeightDp.dp)
                         .then(
                             // 脱敏时封面不可点：点开大图等于直接泄漏
@@ -1426,13 +1421,13 @@ private fun BookInfoHeader(
                         )
                     }
                 }
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .align(Alignment.CenterVertically)
-                        .padding(top = 8.dp, bottom = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                     if (locked) {
                         // 书名 / 作者 / 来源全部换成占位条：不渲染任何真实字符串，也不响应点击
                         PrivateMaskLine(widthFraction = 0.72f, thickness = 20.dp)
@@ -1517,7 +1512,6 @@ private fun BookInfoHeader(
                         )
                     }
                 }
-            }
             if (locked) {
                 PrivateMaskLine(widthFraction = 0.5f, thickness = 24.dp)
             } else if (highlightedTags.isNotEmpty()) {
@@ -1843,6 +1837,7 @@ private fun BookInfoIntro(
         is BookInfoIntroContent.Html -> HtmlContent(
             html = c.html,
             interactive = true,
+            compactButtons = true,
             onButtonClick = onButtonClick,
             onImageClick = onImageClick,
             onImageLongClick = onImageLongClick,
@@ -1877,7 +1872,7 @@ private fun BookInfoIntro(
     }
 }
 
-private sealed interface BookInfoIntroContent {
+internal sealed interface BookInfoIntroContent {
     data class Web(val html: String) : BookInfoIntroContent
     data class Html(val html: String) : BookInfoIntroContent
     data class Markdown(val markdown: String) : BookInfoIntroContent
@@ -1889,7 +1884,7 @@ private sealed interface BookInfoIntroContent {
  * 前缀 `<useweb>`/`<usehtml>`/`<md>`（忽略大小写）后直到最后一个 `<` 之间的内容为待渲染文本；
  * 前缀残缺时按纯文本回退。
  */
-private fun parseBookInfoIntro(intro: String?): BookInfoIntroContent? {
+internal fun parseBookInfoIntro(intro: String?): BookInfoIntroContent? {
     if (intro.isNullOrBlank()) return null
     return when {
         intro.startsWith("<useweb>", ignoreCase = true) -> {
@@ -1931,7 +1926,7 @@ private fun parseBookInfoIntro(intro: String?): BookInfoIntroContent? {
  * WebView 经 [WebViewContainerCompose] 的 FrameLayout 间接挂载（#2468）。
  */
 @Composable
-private fun BookInfoWebIntro(
+internal fun BookInfoWebIntro(
     html: String,
     baseUrl: String?,
     bookSource: BookSource?,

@@ -59,7 +59,7 @@ class ReadAloudPlayerViewModel(
         AppConfigStore.observeInt(PreferKey.readAloudPlayerBgMode),
         activeSheet,
     ) { source, bgMode, sheet ->
-        toUiState(source, bgMode ?: ReadAloudBgMode.Blur, sheet)
+        toUiState(source, bgMode ?: ReadAloudBgMode.Follow, sheet)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -227,10 +227,10 @@ class ReadAloudPlayerViewModel(
 
     private fun cycleBgMode() {
         val next = when (readBgMode()) {
-            ReadAloudBgMode.Solid -> ReadAloudBgMode.Blur
-            ReadAloudBgMode.Blur -> ReadAloudBgMode.FlowingLight
-            ReadAloudBgMode.FlowingLight -> ReadAloudBgMode.Transparent
-            else -> ReadAloudBgMode.Solid
+            ReadAloudBgMode.Dark -> ReadAloudBgMode.Light
+            ReadAloudBgMode.Light -> ReadAloudBgMode.Follow
+            ReadAloudBgMode.Follow -> ReadAloudBgMode.Auto
+            else -> ReadAloudBgMode.Dark
         }
         AppConfigStore.putInt(PreferKey.readAloudPlayerBgMode, next)
     }
@@ -254,6 +254,7 @@ class ReadAloudPlayerViewModel(
                 title = chapter.title,
                 isVolume = chapter.isVolume,
                 tocLevel = chapter.tocLevel,
+                tag = chapter.tag,
             )
         }.toImmutableList().also {
             chaptersCacheSource = source
@@ -309,7 +310,7 @@ class ReadAloudPlayerViewModel(
 
     private fun readBgMode(): Int {
         return AppConfigStore.preferences.compatDsInt(PreferKey.readAloudPlayerBgMode)
-            ?: ReadAloudBgMode.Blur
+            ?: ReadAloudBgMode.Follow
     }
 
 }

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.net.Uri
 import android.util.Rational
 import android.view.View
 import android.view.LayoutInflater
@@ -67,6 +68,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -88,6 +90,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
@@ -95,12 +98,19 @@ import androidx.media3.common.VideoSize
 import androidx.media3.ui.PlayerView
 import io.legado.app.R
 import io.legado.app.constant.BookType
+import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.RssArticle
 import io.legado.app.model.SourceCallBack
 import io.legado.app.model.VideoPlay
 import io.legado.app.ui.main.MainActivity
+import io.legado.app.constant.AppLog
+import io.legado.app.ui.book.info.BookInfoIntroContent
+import io.legado.app.ui.book.info.BookInfoWebIntro
+import io.legado.app.ui.book.info.parseBookInfoIntro
+import io.legado.app.ui.login.SourceLoginJsExtensions
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.widget.components.AppSlider
+import io.legado.app.ui.widget.components.alert.AppAlertDialog
 import io.legado.app.ui.widget.components.button.AppIconButton
 import io.legado.app.ui.widget.components.button.series.MediumTonalButton
 import io.legado.app.ui.widget.components.button.series.SmallTonalButton
@@ -120,6 +130,8 @@ import io.legado.app.ui.widget.components.settingItem.TinySliderSettingItem
 import io.legado.app.ui.widget.components.settingItem.TinySwitchSettingItem
 import io.legado.app.ui.widget.components.tabRow.AppTabRow
 import io.legado.app.ui.widget.components.text.AppText
+import io.legado.app.ui.widget.components.text.HtmlContent
+import io.legado.app.utils.openUrl
 import io.legado.app.utils.sendToClip
 import io.legado.app.utils.toastOnUi
 import java.util.Locale
@@ -128,10 +140,13 @@ import kotlin.math.roundToInt
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.androidx.compose.koinViewModel
+import com.script.rhino.runScriptWithContext
 
 private val speedOptions = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f)
 
@@ -228,6 +243,8 @@ fun VideoPlayerScreen(
                 is VideoPlayerEffect.OpenSourceEdit -> onOpenSourceEdit(effect.sourceUrl)
                 is VideoPlayerEffect.RunSourceCallback ->
                     runSourceCustomButton(context, activity as? AppCompatActivity, effect)
+                is VideoPlayerEffect.RunIntroJs ->
+                    runVideoIntroJs(context, activity as? AppCompatActivity, effect)
             }
         }
     }
@@ -830,6 +847,10 @@ private fun VideoBottomPanel(
     state: VideoPlayerUiState,
     onIntent: (VideoPlayerIntent) -> Unit,
 ) {
+    val context = LocalContext.current
+    var pendingIntroJump by remember { mutableStateOf<Uri?>(null) }
+    val jumpMessage = stringResource(R.string.jump_to_another_app)
+    val confirmLabel = stringResource(R.string.confirm)
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
@@ -846,7 +867,21 @@ private fun VideoBottomPanel(
                 color = LegadoTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
-            ExpandableIntro(intro = state.intro)
+            ExpandableIntro(
+                intro = state.intro,
+                baseUrl = state.bookUrl
+                    .takeIf { it.startsWith("http", true) }
+                    ?.substringBefore(","),
+                bookSource = if (state.bookSourceUrl.isNotBlank()) {
+                    VideoPlay.bookSource
+                } else {
+                    null
+                },
+                onButtonClick = { name, click ->
+                    onIntent(VideoPlayerIntent.IntroButtonClick(name, click))
+                },
+                onJumpToAnotherApp = { pendingIntroJump = it },
+            )
         }
 
         if (state.hasEpisodeList) {
@@ -860,6 +895,19 @@ private fun VideoBottomPanel(
                 }
             }
         }
+    }
+    pendingIntroJump?.let { uri ->
+        AppAlertDialog(
+            show = true,
+            onDismissRequest = { pendingIntroJump = null },
+            text = jumpMessage,
+            confirmText = confirmLabel,
+            onConfirm = {
+                pendingIntroJump = null
+                context.openUrl(uri)
+            },
+            onDismiss = { pendingIntroJump = null },
+        )
     }
 }
 
@@ -910,18 +958,123 @@ private fun BookHeader(state: VideoPlayerUiState) {
  * 没溢出就不显示入口。高度变化走 animateContentSize，箭头跟着转。
  */
 @Composable
-private fun ExpandableIntro(intro: String) {
+private fun ExpandableIntro(
+    intro: String,
+    baseUrl: String?,
+    bookSource: BookSource?,
+    onButtonClick: (name: String, click: String) -> Unit,
+    onJumpToAnotherApp: (Uri) -> Unit,
+) {
+    if (intro.isBlank()) {
+        AppText(
+            text = stringResource(R.string.intro_show_null),
+            style = LegadoTheme.typography.bodyMedium,
+            color = LegadoTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+    val parsed = remember(intro) { parseBookInfoIntro(intro) }
+    if (parsed is BookInfoIntroContent.Web) {
+        val html = parsed.html
+        var expanded by remember(intro) { mutableStateOf(false) }
+        val collapsible = remember(html) {
+            html.length > 180 || html.contains("<button", ignoreCase = true)
+        }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(
+                        animationSpec = tween(
+                            durationMillis = INTRO_EXPAND_ANIM_MILLIS,
+                            easing = FastOutSlowInEasing,
+                        ),
+                    )
+                    .then(
+                        if (!expanded && collapsible) {
+                            Modifier
+                                .heightIn(max = 160.dp)
+                                .clipToBounds()
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                BookInfoWebIntro(
+                    html = html,
+                    baseUrl = baseUrl,
+                    bookSource = bookSource,
+                    onJumpToAnotherApp = onJumpToAnotherApp,
+                )
+            }
+            if (collapsible) {
+                IntroToggle(
+                    expanded = expanded,
+                    onToggle = { expanded = !expanded },
+                    modifier = Modifier.align(Alignment.End),
+                )
+            }
+        }
+        return
+    }
+    val richHtml = when (parsed) {
+        is BookInfoIntroContent.Html -> parsed.html
+        else -> null
+    }
+    if (richHtml != null) {
+        var expanded by remember(intro) { mutableStateOf(false) }
+        val collapsible = remember(richHtml) {
+            richHtml.length > 180 || richHtml.contains("<button", ignoreCase = true)
+        }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(
+                        animationSpec = tween(
+                            durationMillis = INTRO_EXPAND_ANIM_MILLIS,
+                            easing = FastOutSlowInEasing,
+                        ),
+                    )
+                    .then(
+                        if (!expanded && collapsible) {
+                            Modifier
+                                .heightIn(max = 160.dp)
+                                .clipToBounds()
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                HtmlContent(
+                    html = richHtml,
+                    interactive = true,
+                    compactButtons = true,
+                    onButtonClick = onButtonClick,
+                )
+            }
+            if (collapsible) {
+                IntroToggle(
+                    expanded = expanded,
+                    onToggle = { expanded = !expanded },
+                    modifier = Modifier.align(Alignment.End),
+                )
+            }
+        }
+        return
+    }
+    val text = when (parsed) {
+        is BookInfoIntroContent.Markdown -> parsed.markdown
+        is BookInfoIntroContent.Plain -> parsed.text
+        else -> intro
+    }
     var expanded by remember(intro) { mutableStateOf(false) }
     var overflows by remember(intro) { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxWidth()) {
         AppText(
-            text = intro.ifBlank { stringResource(R.string.intro_show_null) },
+            text = text,
             style = LegadoTheme.typography.bodyMedium,
-            color = if (intro.isBlank()) {
-                LegadoTheme.colorScheme.onSurfaceVariant
-            } else {
-                LegadoTheme.colorScheme.onSurface
-            },
+            color = LegadoTheme.colorScheme.onSurface,
             maxLines = if (expanded) Int.MAX_VALUE else INTRO_COLLAPSED_LINES,
             overflow = TextOverflow.Ellipsis,
             onTextLayout = { result ->
@@ -936,36 +1089,72 @@ private fun ExpandableIntro(intro: String) {
             ),
         )
         if (overflows || expanded) {
-            val arrowRotation by animateFloatAsState(
-                targetValue = if (expanded) 180f else 0f,
-                animationSpec = tween(durationMillis = INTRO_EXPAND_ANIM_MILLIS),
-                label = "introArrow",
+            IntroToggle(
+                expanded = expanded,
+                onToggle = { expanded = !expanded },
+                modifier = Modifier.align(Alignment.End),
             )
-            Row(
-                modifier = Modifier
-                    .align(Alignment.End)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { expanded = !expanded }
-                    .semantics { role = Role.Button }
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                AppText(
-                    text = stringResource(
-                        if (expanded) R.string.collapse else R.string.expand
-                    ),
-                    style = LegadoTheme.typography.labelMedium,
-                    color = LegadoTheme.colorScheme.primary,
-                )
-                AppIcon(
-                    imageVector = AppIcons.ExpandMore,
-                    contentDescription = null,
-                    tint = LegadoTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .rotate(arrowRotation),
-                )
+        }
+    }
+}
+
+@Composable
+private fun IntroToggle(
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(durationMillis = INTRO_EXPAND_ANIM_MILLIS),
+        label = "introArrow",
+    )
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onToggle)
+            .semantics { role = Role.Button }
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        AppText(
+            text = stringResource(if (expanded) R.string.collapse else R.string.expand),
+            style = LegadoTheme.typography.labelMedium,
+            color = LegadoTheme.colorScheme.primary,
+        )
+        AppIcon(
+            imageVector = AppIcons.ExpandMore,
+            contentDescription = null,
+            tint = LegadoTheme.colorScheme.primary,
+            modifier = Modifier
+                .size(18.dp)
+                .rotate(arrowRotation),
+        )
+    }
+}
+
+/** 视频简介按钮脚本与详情页同源：书源上下文 + 书对象，错误写日志并提示。 */
+private fun runVideoIntroJs(
+    context: android.content.Context,
+    activity: AppCompatActivity?,
+    effect: VideoPlayerEffect.RunIntroJs,
+) {
+    if (activity == null) return
+    activity.lifecycleScope.launch(Dispatchers.IO) {
+        try {
+            val java = SourceLoginJsExtensions(activity, effect.source)
+            runScriptWithContext {
+                effect.source.evalJS(effect.click) {
+                    put("result", null)
+                    put("java", java)
+                    put("book", effect.book)
+                }
+            }
+        } catch (e: Throwable) {
+            AppLog.put("${effect.source.bookSourceName}: ${e.localizedMessage}", e)
+            activity.runOnUiThread {
+                context.toastOnUi("${effect.name} click error\n${e.localizedMessage}")
             }
         }
     }

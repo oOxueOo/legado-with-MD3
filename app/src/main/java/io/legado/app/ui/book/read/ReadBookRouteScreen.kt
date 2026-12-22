@@ -630,6 +630,11 @@ fun ReadBookRouteScreen(
     val readerSurfaceColor = if (usesImageBackground) {
         readerBackground.meanColorArgb.takeIf { it != 0 }?.let(::Color) ?: readerPlaceholderColor
     } else readerPlaceholderColor
+    val waitForSharedCoverEntry = sharedCoverKey != null && animatedVisibilityScope != null
+    // 必须在首屏排版任务启动前就决定是否扣住页面窗口；同步写普通 var，不触发重组。
+    if (readerSessionViewModel.deferPageWindowUntilSettled != waitForSharedCoverEntry) {
+        readerSessionViewModel.deferPageWindowUntilSettled = waitForSharedCoverEntry
+    }
     val readerEntranceSettled = animatedVisibilityScope?.transition?.let { transition ->
         !transition.isRunning &&
             transition.currentState == EnterExitState.Visible &&

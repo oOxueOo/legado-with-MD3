@@ -386,6 +386,8 @@ object BackupConfig {
         PreferKey.bookshelfListIntroBelowContent,
         PreferKey.bookshelfShowDivider,
         PreferKey.bookshelfGridLayout,
+        PreferKey.audioStagger,
+        PreferKey.videoStagger,
         PreferKey.bookshelfSort,
         PreferKey.bookshelfSortOrder,
         PreferKey.bookshelfLayoutGridLandscape,

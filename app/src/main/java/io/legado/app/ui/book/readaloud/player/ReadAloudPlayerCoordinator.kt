@@ -138,6 +138,7 @@ class ReadAloudPlayerCoordinator(
                         title = chapter.title,
                         isVolume = chapter.isVolume,
                         tocLevel = chapter.tocLevel,
+                        tag = chapter.tag,
                     )
                 }.toImmutableList()
                 Triple(book, sourceChapters, bindings)
@@ -176,7 +177,11 @@ class ReadAloudPlayerCoordinator(
             speed = readAloudSettingsGateway.currentSettings.ttsSpeechRate,
             ttsFollowSys = settings.ttsFollowSys,
             maxPlaybackSpeed = ReadAloud.maxPlaybackSpeed,
-            timerMinutes = session.timerMinutes,
+            timerMinutes = if (session.timerMinutes > 0 || session.status != ReadAloudSessionStatus.Idle) {
+                session.timerMinutes
+            } else {
+                settings.ttsTimer
+            },
             timerMode = settings.timerMode,
             timerChapters = if (session.timerChapters > 0 || session.status != ReadAloudSessionStatus.Idle) {
                 session.timerChapters
@@ -215,7 +220,11 @@ class ReadAloudPlayerCoordinator(
             speed = readAloudSettingsGateway.currentSettings.ttsSpeechRate,
             ttsFollowSys = readAloudSettingsGateway.currentSettings.ttsFollowSys,
             maxPlaybackSpeed = ReadAloud.maxPlaybackSpeed,
-            timerMinutes = session.timerMinutes,
+            timerMinutes = if (session.timerMinutes > 0 || session.status != ReadAloudSessionStatus.Idle) {
+                session.timerMinutes
+            } else {
+                readAloudSettingsGateway.currentSettings.ttsTimer
+            },
             timerMode = readAloudSettingsGateway.currentSettings.timerMode,
             timerChapters = if (session.timerChapters > 0 || session.status != ReadAloudSessionStatus.Idle) {
                 session.timerChapters
@@ -535,6 +544,7 @@ data class ReadAloudChapterSourceState(
     val title: String,
     val isVolume: Boolean,
     val tocLevel: Int,
+    val tag: String? = null,
 )
 
 data class ReadAloudPlayerSourceState(
@@ -564,20 +574,21 @@ data class ReadAloudPlayerSourceState(
     val voices: ImmutableList<ReadAloudVoiceItemUi> = persistentListOf(),
 )
 
-/** 语速调节范围，与经典朗读控制（ReadAloudScreen 的 valueRange = 0f..80f）保持一致。 */
+/** 语速调节范围 0..160，对应 0.5X..8.5X，0.05X 一档。 */
 internal const val READ_ALOUD_SPEED_MIN = 0
-internal const val READ_ALOUD_SPEED_MAX = 80
+internal const val READ_ALOUD_SPEED_MAX = 160
 
 internal fun coerceReadAloudSpeed(value: Int): Int =
     value.coerceIn(READ_ALOUD_SPEED_MIN, READ_ALOUD_SPEED_MAX)
 
-/** 语速显示文本，如 5 -> "1.0"、10 -> "1.5"、15 -> "2.0"，与 TTS 实际播放倍率 (speed + 5) / 10 一致。 */
+/** 语速显示文本：刻度 0..160，实际倍率 = (speed + 10) / 20，支持 0.05X 精度。 */
 internal fun formatReadAloudSpeedLabel(speed: Int): String {
-    val display = (speed + 5) / 10f
-    return if (display == display.roundToInt().toFloat()) {
-        "${display.roundToInt()}.0"
-    } else {
-        String.format(java.util.Locale.ROOT, "%.1f", display)
+    val display = (speed + 10) / 20f
+    val hundredths = (display * 100).roundToInt()
+    return when {
+        hundredths % 100 == 0 -> "${hundredths / 100}.0"
+        hundredths % 10 == 0 -> String.format(java.util.Locale.ROOT, "%.1f", display)
+        else -> String.format(java.util.Locale.ROOT, "%.2f", display)
     }
 }
 

@@ -8,7 +8,6 @@ import com.jeremyliao.liveeventbus.LiveEventBus
 import io.legado.app.R
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.BookType
-import io.legado.app.constant.CoverRatio
 import io.legado.app.constant.EventBus
 import io.legado.app.constant.PreferKey
 import io.legado.app.constant.ReadAloudBgMode
@@ -64,13 +63,11 @@ class AudioPlayViewModel(
     val uiState = combine(
         coordinator.state,
         AppConfigStore.observeInt(PreferKey.audioPlayBgMode),
-        AppConfigStore.observeInt(PreferKey.audioPlayCoverRatio),
         activeSheet,
-    ) { source, bgMode, coverRatio, sheet ->
+    ) { source, bgMode, sheet ->
         toUiState(
             source,
-            bgMode ?: ReadAloudBgMode.Blur,
-            coverRatio ?: CoverRatio.Unrestricted,
+            bgMode ?: ReadAloudBgMode.Follow,
             sheet,
         )
     }.stateIn(
@@ -79,8 +76,6 @@ class AudioPlayViewModel(
         initialValue = toUiState(
             coordinator.snapshot(),
             readBgMode(),
-            AppConfigStore.preferences.compatDsInt(PreferKey.audioPlayCoverRatio)
-                ?: CoverRatio.Unrestricted,
             null,
         ),
     )
@@ -147,8 +142,6 @@ class AudioPlayViewModel(
             is AudioPlayIntent.SetCloseCredits -> coordinator.setCloseCredits(intent.seconds)
             is AudioPlayIntent.SetAudioGain -> coordinator.setAudioGain(intent.gainMb)
             AudioPlayIntent.CycleBgMode -> cycleBgMode()
-            is AudioPlayIntent.SetCoverRatio ->
-                AppConfigStore.putInt(PreferKey.audioPlayCoverRatio, intent.value)
             is AudioPlayIntent.OpenSheet -> activeSheet.value = intent.sheet
             AudioPlayIntent.DismissSheet -> activeSheet.value = null
             AudioPlayIntent.ChangeSource -> {
@@ -314,17 +307,17 @@ class AudioPlayViewModel(
 
     private fun cycleBgMode() {
         val next = when (readBgMode()) {
-            ReadAloudBgMode.Solid -> ReadAloudBgMode.Blur
-            ReadAloudBgMode.Blur -> ReadAloudBgMode.FlowingLight
-            ReadAloudBgMode.FlowingLight -> ReadAloudBgMode.Transparent
-            else -> ReadAloudBgMode.Solid
+            ReadAloudBgMode.Dark -> ReadAloudBgMode.Light
+            ReadAloudBgMode.Light -> ReadAloudBgMode.Follow
+            ReadAloudBgMode.Follow -> ReadAloudBgMode.Auto
+            else -> ReadAloudBgMode.Dark
         }
         AppConfigStore.putInt(PreferKey.audioPlayBgMode, next)
     }
 
     private fun readBgMode(): Int =
         AppConfigStore.preferences.compatDsInt(PreferKey.audioPlayBgMode)
-            ?: ReadAloudBgMode.Blur
+            ?: ReadAloudBgMode.Follow
 
     private fun lyricLines(lyric: String?): ImmutableList<AudioLyricLine> {
         if (lyric == lyricCacheKey) return lyricCache
@@ -337,7 +330,6 @@ class AudioPlayViewModel(
     private fun toUiState(
         source: AudioPlaySourceState,
         bgMode: Int,
-        coverRatio: Int,
         sheet: AudioPlaySheet?,
     ): AudioPlayUiState = AudioPlayUiState(
         bookUrl = source.bookUrl,
@@ -357,7 +349,6 @@ class AudioPlayViewModel(
         timerMinutes = source.timerMinutes,
         playMode = source.playMode,
         bgMode = bgMode,
-        coverRatio = coverRatio,
         canLogin = source.canLogin,
         wakeLockEnabled = source.wakeLockEnabled,
         mediaControlEnabled = source.mediaControlEnabled,
