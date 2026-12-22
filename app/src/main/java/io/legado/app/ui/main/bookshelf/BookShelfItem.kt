@@ -55,6 +55,15 @@ data class BookShelfItem(
 
     val isNotShelf: Boolean get() = (type and BookType.notShelf) > 0
 
+    val isImportPending: Boolean
+        get() = bookUrl.startsWith(Book.IMPORT_PENDING_PREFIX)
+
+    val isImportPendingMatching: Boolean
+        get() = isImportPending && originName == Book.ORIGIN_NAME_MATCHING
+
+    val isImportPendingUnmatched: Boolean
+        get() = isImportPending && originName == Book.ORIGIN_NAME_UNMATCHED
+
     val isNew: Boolean get() = lastCheckCount > 0
 
     fun getUnreadChapterNum() = max(totalChapterNum - durChapterIndex - 1, 0)

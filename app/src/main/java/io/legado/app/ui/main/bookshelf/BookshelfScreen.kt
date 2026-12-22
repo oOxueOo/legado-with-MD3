@@ -326,7 +326,7 @@ fun BookshelfScreen(
      * 闸门把刚验证过的用户再拦一次。
      */
     val openBook: (BookShelfItem, String?) -> Unit = { book, sharedCoverKey ->
-        val shelfBook = book.book
+        val shelfBook = book
         when {
             shelfBook.isImportPendingMatching -> {
                 scope.launch {
