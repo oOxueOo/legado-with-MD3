@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.WbTwilight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -93,6 +94,7 @@ import io.legado.app.domain.model.readaloud.ReadAloudSpeedLimit
 import io.legado.app.ui.book.readaloud.ReadAloudTimerConfig
 import io.legado.app.ui.book.readaloud.ReadAloudTimerSheet
 import io.legado.app.ui.book.readaloud.ReadAloudVoiceSheet
+import io.legado.app.ui.book.readaloud.morph.LocalReadAloudMorph
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.theme.hazeStyle.HazeLegado
 import io.legado.app.ui.widget.components.settingItem.TinySwitchSettingItem
@@ -137,7 +139,12 @@ fun ReadAloudPlayerScreenContent(
     var isTextPageUserScrolling by remember { mutableStateOf(false) }
     val pagerHazeState = remember { HazeState() }
     val isTocPage = horizontalPagerState.currentPage == 0
-    val hazeEnabled = !isTocPage
+    val morph = LocalReadAloudMorph.current
+    val morphSettled by remember(morph) {
+        derivedStateOf { morph == null || (morph.expanded && !morph.dragging) }
+    }
+    // 缩放形变期间先不做实时毛玻璃采样，落稳后恢复，避免把动画拖掉帧。
+    val hazeEnabled = !isTocPage && morphSettled
     LaunchedEffect(horizontalPagerState.currentPage) {
         if (horizontalPagerState.currentPage != 2) isTextPageUserScrolling = false
     }
@@ -200,7 +207,7 @@ fun ReadAloudPlayerScreenContent(
                             text = state.chapterTitle,
                             style = LegadoTheme.typography.labelSmall,
                             color = LegadoTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -469,7 +476,10 @@ private fun CoverPage(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(contentPadding)
+            .padding(
+                top = contentPadding.calculateTopPadding(),
+                bottom = (contentPadding.calculateBottomPadding() - 12.dp).coerceAtLeast(0.dp),
+            )
             .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -545,7 +555,7 @@ private fun CoverPage(
                         ) + slideOutVertically { -it / 3 }
                     )
             },
-            contentAlignment = Alignment.CenterStart,
+            contentAlignment = Alignment.BottomStart,
             label = "cover_text_transition",
             modifier = Modifier
                 .fillMaxWidth()
@@ -553,7 +563,7 @@ private fun CoverPage(
         ) { (current, next) ->
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.Center,
+                verticalArrangement = Arrangement.Bottom,
             ) {
                 AppText(
                     text = current.ifBlank {

@@ -329,6 +329,12 @@ fun CoilBookCover(
     onImageLoaded: ((Image) -> Unit)? = null,
     /** Replaces the built-in icon and text while retaining user-configured default cover art. */
     builtInFallback: (@Composable BoxScope.() -> Unit)? = null,
+    /** 默认追加 5:7 封面比例；详情页头图、错落书架等外层已给出真实比例的场景可关闭。 */
+    applyDefaultCoverAspectRatio: Boolean = true,
+    /** 自定义外轮廓（如错落卡封面仅上方 R5）；为空时沿用 [radius] 的圆角。 */
+    shapeOverride: Shape? = null,
+    /** 覆盖全局封面阴影开关；null 表示沿用封面设置。 */
+    showShadow: Boolean? = null,
 ) {
     val coverSettings = LocalAppUiConfiguration.current.cover
     val isNight = LegadoTheme.isDark
@@ -358,11 +364,12 @@ fun CoilBookCover(
         }
     }
 
-    val shape = rememberSharedCoverTransitionShape(
+    val transitionShape = rememberSharedCoverTransitionShape(
         sharedCoverKey = sharedCoverKey,
         radius = radius,
         animatedVisibilityScope = animatedVisibilityScope
     )
+    val shape = shapeOverride ?: transitionShape
     val contentBlurModifier = if (contentBlur > 0.dp) {
         Modifier.blur(contentBlur, BlurredEdgeTreatment.Unbounded)
     } else {
@@ -398,7 +405,9 @@ fun CoilBookCover(
     }
     Box(
         modifier = modifier
-            .aspectRatio(5f / 7f)
+            .then(
+                if (applyDefaultCoverAspectRatio) Modifier.aspectRatio(5f / 7f) else Modifier
+            )
             .then(morphOriginModifier)
             .then(
                 with(sharedTransitionScope) {
@@ -414,7 +423,7 @@ fun CoilBookCover(
             .then(
                 when {
                     coverShadow != null -> Modifier.dropShadow(shape, coverShadow)
-                    coverSettings.showShadow -> Modifier.shadow(4.dp, shape)
+                    (showShadow ?: coverSettings.showShadow) -> Modifier.shadow(4.dp, shape)
                     else -> Modifier
                 }
             )

@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.unit.Dp
@@ -63,6 +64,12 @@ fun BookshelfCover(
     onImageAspectRatio: ((Float) -> Unit)? = null,
     /** 盖在封面上的叠加层（遮罩/点阵/锁标），必须渲染在共享节点内部 */
     overlayContent: (@Composable BoxScope.() -> Unit)? = null,
+    /** 透传给封面组件：外层已给出真实比例时关闭内置 5:7。 */
+    applyDefaultCoverAspectRatio: Boolean = true,
+    /** 透传给封面组件的自定义轮廓（错落卡封面仅上方圆角）。 */
+    shapeOverride: Shape? = null,
+    /** 透传给封面组件的阴影覆盖开关；null 沿用全局设置。 */
+    showShadow: Boolean? = null,
 ) {
     val originHidden by remember(sharedCoverKey) {
         derivedStateOf { BookCoverMorphAnchors.isOriginCoverHidden(sharedCoverKey) }
@@ -95,6 +102,9 @@ fun BookshelfCover(
             badgeText = badgeText,
             showBadgeDot = showBadgeDot,
             leftBottomText = leftBottomText,
+            applyDefaultCoverAspectRatio = applyDefaultCoverAspectRatio,
+            shapeOverride = shapeOverride,
+            showShadow = showShadow,
         )
 
         // 使用 animatedVisibilityScope 的 animateEnterExit 为叠加层添加同步动画

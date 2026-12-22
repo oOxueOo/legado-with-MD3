@@ -50,6 +50,7 @@ import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.filled.WbTwilight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -84,6 +85,7 @@ import io.legado.app.core.ui.player.PlayerMorphCover
 import io.legado.app.core.ui.player.TrackPlayerMorphCoverPage
 import io.legado.app.domain.model.PlaybackTimer
 import io.legado.app.model.AudioPlay
+import io.legado.app.ui.book.readaloud.morph.LocalReadAloudMorph
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.theme.hazeStyle.HazeLegado
 import io.legado.app.ui.widget.components.AppScaffold
@@ -128,7 +130,12 @@ fun AudioPlayScreenContent(
     TrackPlayerMorphCoverPage(horizontalPagerState)
     val pagerHazeState = remember { HazeState() }
     val isTocPage = horizontalPagerState.currentPage == 0
-    val hazeEnabled = !isTocPage
+    val morph = LocalReadAloudMorph.current
+    val morphSettled by remember(morph) {
+        derivedStateOf { morph == null || (morph.expanded && !morph.dragging) }
+    }
+    // 缩放形变期间先不做实时毛玻璃采样，落稳后恢复，避免把动画拖掉帧。
+    val hazeEnabled = !isTocPage && morphSettled
     val overlayHazeStyle = HazeLegado.ultraThinPlus(
         containerColor = LegadoTheme.colorScheme.surface,
     )
@@ -352,8 +359,11 @@ fun AudioPlayScreenContent(
                         contentDescription = stringResource(R.string.previous_chapter),
                     )
                     val maxSeek = state.duration.takeIf { it > 0 } ?: Int.MAX_VALUE
+                    val canSeekBack = state.position > 0
+                    val canSeekForward = state.duration <= 0 || state.position < state.duration
                     PlayerSkipSecondsButton(
                         forward = false,
+                        enabled = canSeekBack,
                         onClick = {
                             onIntent(
                                 AudioPlayIntent.SeekTo(
@@ -375,6 +385,7 @@ fun AudioPlayScreenContent(
                     )
                     PlayerSkipSecondsButton(
                         forward = true,
+                        enabled = canSeekForward,
                         onClick = {
                             onIntent(
                                 AudioPlayIntent.SeekTo(
@@ -713,12 +724,14 @@ private fun AudioSpeedSheet(
             startLabel = "0.5X",
             endLabel = "5.0X",
             enabled = state.status != Status.STOP,
-            onValueChange = { speedPreview = ((it / 0.05f).roundToInt() * 0.05f).coerceIn(AUDIO_SPEED_MIN, AUDIO_SPEED_MAX) },
+            // 拖动过程不吸附，滑块连续跟手；松手按当前连续值写入播放速度。
+            onValueChange = { speedPreview = it.coerceIn(AUDIO_SPEED_MIN, AUDIO_SPEED_MAX) },
             onValueChangeFinished = {
-                onIntent(AudioPlayIntent.SetSpeed(speedPreview))
+                onIntent(AudioPlayIntent.SetSpeed(speedPreview.coerceIn(AUDIO_SPEED_MIN, AUDIO_SPEED_MAX)))
             },
             valueRange = AUDIO_SPEED_MIN..AUDIO_SPEED_MAX,
-            steps = 89,
+            // 连续滑杆：不画刻度点，拖动过程也不吸附。
+            steps = 0,
         )
     }
 }
@@ -738,25 +751,59 @@ private fun AudioTimerSheet(
         onDismissRequest = onDismissRequest,
         title = stringResource(R.string.set_timer),
     ) {
+        FlowRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            AUDIO_TIMER_PRESETS.forEach { preset ->
+                val selected = timerPreview.roundToInt() == preset
+                TextCard(
+                    text = if (preset == 0) {
+                        stringResource(R.string.close)
+                    } else {
+                        stringResource(R.string.timer_m, preset)
+                    },
+                    onClick = {
+                        timerPreview = preset.toFloat()
+                        onIntent(AudioPlayIntent.SetTimer(preset))
+                    },
+                    backgroundColor = if (selected) {
+                        LegadoTheme.colorScheme.primaryContainer
+                    } else {
+                        LegadoTheme.colorScheme.surfaceContainer
+                    },
+                    contentColor = if (selected) {
+                        LegadoTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        LegadoTheme.colorScheme.onSurface
+                    },
+                )
+            }
+        }
         PlayerAdjustmentSlider(
             title = stringResource(R.string.set_timer),
             value = timerPreview.coerceIn(
                 PlaybackTimer.MIN_MINUTES.toFloat(),
                 PlaybackTimer.MAX_MINUTES.toFloat(),
             ),
-            valueLabel = if (timerPreview == 0f) {
+            valueLabel = if (timerPreview.roundToInt() == 0) {
                 stringResource(R.string.close)
             } else {
                 stringResource(R.string.timer_m, timerPreview.roundToInt())
             },
             startLabel = stringResource(R.string.close),
             endLabel = stringResource(R.string.timer_m, PlaybackTimer.MAX_MINUTES),
-            onValueChange = { timerPreview = it.roundToInt().toFloat() },
+            // 拖动过程不吸附，滑块连续跟手；松手再按整数分钟写入定时。
+            onValueChange = { timerPreview = it },
             onValueChangeFinished = {
                 onIntent(AudioPlayIntent.SetTimer(timerPreview.roundToInt()))
             },
             valueRange = PlaybackTimer.MIN_MINUTES.toFloat()..PlaybackTimer.MAX_MINUTES.toFloat(),
-            steps = PlaybackTimer.MAX_MINUTES - PlaybackTimer.MIN_MINUTES - 1,
+            // 连续滑杆：不画刻度点，拖动过程也不吸附；松手按整数分钟保存。
+            steps = 0,
         )
     }
 }
@@ -772,6 +819,9 @@ private fun formatGain(gainMb: Int): String {
 
 private const val AUDIO_SPEED_MIN = 0.5f
 private const val AUDIO_SPEED_MAX = 5.0f
+
+/** 音频定时弹窗顶部的快捷胶囊档位（分钟）；0 表示关闭定时。 */
+private val AUDIO_TIMER_PRESETS = listOf(0, 15, 30, 45, 60, 90, 120, 180)
 
 @Composable
 private fun AudioCoverPage(

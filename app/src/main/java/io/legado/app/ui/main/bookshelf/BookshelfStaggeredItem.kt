@@ -90,13 +90,27 @@ internal fun BookshelfStaggeredItem(
         label = "stagger-lock-overlay",
     )
     val hiddenLabel = stringResource(R.string.private_hidden_label)
+    // 错落卡定稿：封面只保留上方 R5、下方直角；书名面板上方直角紧贴封面，下方 R8。
+    val cardShape = remember {
+        RoundedCornerShape(
+            topStart = 5.dp,
+            topEnd = 5.dp,
+            bottomStart = 8.dp,
+            bottomEnd = 8.dp,
+        )
+    }
+    val coverTopShape = remember {
+        RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp)
+    }
 
     Box(modifier = modifier.fillMaxWidth()) {
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
             onClick = onClick,
             onLongClick = onLongClick,
-            cornerRadius = 16.dp,
+            cornerRadius = 8.dp,
+            shapeOverride = cardShape,
+            disableGlobalBorderOverride = true,
             containerColor = LegadoTheme.colorScheme.surfaceContainerLow,
             border = if (selected) BorderStroke(1.5.dp, LegadoTheme.colorScheme.primary) else null,
         ) {
@@ -104,13 +118,13 @@ internal fun BookshelfStaggeredItem(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(coverTopShape)
                 ) {
                     BookshelfCover(
                         name = book.name,
                         author = book.author,
                         path = coverPath,
-                        radius = 16.dp,
+                        radius = 5.dp,
                         modifier = Modifier.fillMaxWidth(),
                         coverModifier = Modifier
                             .fillMaxWidth()
@@ -122,6 +136,10 @@ internal fun BookshelfStaggeredItem(
                         animatedVisibilityScope = animatedVisibilityScope,
                         sharedCoverKey = sharedCoverKey,
                         contentBlur = coverBlur,
+                        // 错落卡不使用全局封面阴影与内置 5:7；比例只由外层动态比例决定。
+                        showShadow = false,
+                        applyDefaultCoverAspectRatio = false,
+                        shapeOverride = coverTopShape,
                         onImageAspectRatio = { raw ->
                             val next = raw.coerceIn(STAGGER_MIN_RATIO, STAGGER_MAX_RATIO)
                             if (abs(next - aspectRatio) / aspectRatio > 0.03f) {
@@ -215,6 +233,7 @@ internal fun BookshelfStaggeredItem(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .background(LegadoTheme.colorScheme.onSurface.copy(alpha = 0.04f))
                         .padding(horizontal = 8.dp, vertical = 5.dp)
                 ) {
                     AppText(

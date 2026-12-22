@@ -2161,7 +2161,11 @@ internal fun MainActivity.AudioPlayerMorphOverlay(
             uiState.sourceOrigin, uiState.bgMode,
         ),
         playerTheme = rememberPlayerThemeOverride(
-            uiState.bookName, uiState.author, uiState.coverPath, uiState.sourceOrigin,
+            uiState.bookName,
+            uiState.author,
+            uiState.coverPath,
+            uiState.sourceOrigin,
+            uiState.bgMode,
         ),
         morph = morph,
         visible = visible,

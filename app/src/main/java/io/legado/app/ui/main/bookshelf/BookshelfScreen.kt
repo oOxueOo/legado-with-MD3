@@ -141,6 +141,7 @@ import io.legado.app.ui.main.MainPagerPageChromeEffect
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.theme.LocalBottomOverlayPadding
 import io.legado.app.ui.theme.adaptiveContentPaddingBookshelf
+import io.legado.app.ui.theme.BookshelfCoverInnerInset
 import io.legado.app.ui.theme.adaptiveContentPaddingBookshelfCoverGrid
 import io.legado.app.ui.theme.adaptiveHorizontalPadding
 import io.legado.app.ui.theme.bookshelfCoverGridSidePadding
@@ -2132,7 +2133,10 @@ fun BookshelfPage(
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
-                    top = paddingValues.calculateTopPadding(),
+                    // 与普通封面网格的首行视觉顶部对齐：错误分支直接用原始顶部 padding 会贴顶；
+                    // 引擎附加的 +8/+12dp 已在 contentPadding 中，这里补上普通网格封面自身的内缩。
+                    top = contentPadding.calculateTopPadding() +
+                            if (immersiveGrid) 0.dp else BookshelfCoverInnerInset,
                     bottom = bookshelfPageBottomPadding(
                         uiState.useRaisedBottomInset,
                         bottomOverlayPadding,

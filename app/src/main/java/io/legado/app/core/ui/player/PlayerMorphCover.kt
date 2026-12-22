@@ -54,7 +54,6 @@ fun PlayerMorphCover(
         showLoadingPlaceholder = morph == null,
         contentScale = contentScale,
         onImageAspectRatio = onImageAspectRatio,
-        requestBuilder = { if (morph != null) size(coil3.size.Size(1024, 1024)) },
         modifier = modifier
             .onGloballyPositioned { coordinates ->
                 morph?.reportCoverEnd(

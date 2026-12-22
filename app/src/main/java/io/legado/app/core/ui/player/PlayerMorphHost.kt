@@ -389,6 +389,9 @@ private fun MorphPanelSurface(
                             alpha =
                                 if (morph.panelFrame() == null) 1f else computeMorphFaceBlend(morph.progress.value)
                         },
+                    // 形变层全程只画清晰封面 + 遮罩，缩放动画里不跑实时模糊；
+                    // 落稳后的静态模糊由播放页自己的 PlayerBackground 淡入。
+                    blurFadeEnabled = false,
                 )
             }
         }

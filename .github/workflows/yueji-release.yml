@@ -140,7 +140,7 @@ jobs:
           body: |
             ## 阅己 ${{ steps.version.outputs.version }}
 
-            阅己 MD3 自用版首个安装包（arm64-v8a，单个 release 包）。
+            阅己 MD3 自用版安装包（arm64-v8a，单个 release 包）。
           prerelease: false
           files: release/*.apk
           fail_on_unmatched_files: true

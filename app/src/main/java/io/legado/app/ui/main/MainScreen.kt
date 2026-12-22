@@ -794,7 +794,9 @@ fun MainScreen(
                                     if (this != null) Modifier.skipToLookaheadSize() else Modifier
                                 }
                             ),
-                        userScrollEnabled = true,
+                        // 禁止左右滑动切换主页面，避免在书架分组/发现页横滑时误切整个页面；
+                        // 底部导航点击仍走 animateScrollToPage，切换动画保留。
+                        userScrollEnabled = false,
                         beyondViewportPageCount = 4
                     ) { page ->
                         val destination = destinations.getOrNull(page) ?: return@HorizontalPager

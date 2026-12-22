@@ -98,6 +98,10 @@ private fun BaseCard(
     alpha: Float = 1f,
     useItemBackground: Boolean = false,
     defaultEInkBorder: Boolean = false,
+    /** 覆盖默认圆角轮廓（如错落卡上 R5 下 R8）；为空沿用 [cornerRadius]。 */
+    shapeOverride: Shape? = null,
+    /** 忽略全局“覆盖卡片边框”，只保留调用方显式传入的 [border]。 */
+    disableGlobalBorderOverride: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val uiConfig = LocalAppUiConfiguration.current
@@ -106,8 +110,10 @@ private fun BaseCard(
     val themeSettings = uiConfig.theme
     val isEInkTheme = uiConfig.isEInkTheme
     val isTransparent = containerColor == Color.Transparent
-    val resolvedShape = resolveBaseCardShape(cornerRadius)
-    val resolvedBorder = if (themeSettings.overrideBaseCardBorder) {
+    val resolvedShape = shapeOverride ?: resolveBaseCardShape(cornerRadius)
+    val resolvedBorder = if (disableGlobalBorderOverride) {
+        border
+    } else if (themeSettings.overrideBaseCardBorder) {
         val configuredColor = if (LegadoTheme.isDark) {
             themeSettings.baseCardBorderColorNight
         } else {
@@ -189,6 +195,10 @@ fun GlassCard(
     /** 见 [BaseCard.forcedBorderWidthExtra]：全局覆盖边框时在全局粗细之上再加粗 */
     forcedBorderWidthExtra: Dp = 0.dp,
     defaultEInkBorder: Boolean = true,
+    /** 覆盖默认圆角轮廓（如错落卡上 R5 下 R8）；为空沿用 [cornerRadius]。 */
+    shapeOverride: Shape? = null,
+    /** 忽略全局“覆盖卡片边框”，只保留调用方显式传入的 [border]。 */
+    disableGlobalBorderOverride: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     BaseCard(
@@ -205,6 +215,8 @@ fun GlassCard(
         alpha = LocalAppUiConfiguration.current.theme.containerOpacity / 100f,
         useItemBackground = true,
         defaultEInkBorder = defaultEInkBorder,
+        shapeOverride = shapeOverride,
+        disableGlobalBorderOverride = disableGlobalBorderOverride,
         content = content
     )
 }

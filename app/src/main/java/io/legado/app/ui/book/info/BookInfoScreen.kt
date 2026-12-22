@@ -21,6 +21,7 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -72,6 +73,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -90,6 +92,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
@@ -267,6 +270,7 @@ fun BookInfoScreen(
             backdropStyle = backdropStyle,
             usesDefaultCover = usesDefaultCover,
             isEInkTheme = isEInkTheme,
+            backdropBlurVisible = sharedTransitionFinished,
             onOpenExplore = onOpenExplore,
             onNetworkCoverLoadError = { failedCoverPath ->
                 if (failedCoverPath == state.book?.coverPath) {
@@ -313,6 +317,7 @@ private fun BookInfoScreenContent(
     backdropStyle: BookInfoBackdropStyle?,
     usesDefaultCover: Boolean,
     isEInkTheme: Boolean,
+    backdropBlurVisible: Boolean,
     onNetworkCoverLoadError: (String?) -> Unit,
     onOpenExplore: (title: String, url: String) -> Unit,
 ) {
@@ -451,7 +456,7 @@ private fun BookInfoScreenContent(
                             book = book,
                             style = resolvedBackdropStyle,
                             usesDefaultCover = usesDefaultCover,
-                            sharedCoverKey = sharedCoverKey,
+                            blurVisible = backdropBlurVisible,
                             onNetworkCoverLoadError = onNetworkCoverLoadError,
                         )
                         AppPullToRefresh(
@@ -1166,7 +1171,7 @@ private fun BookInfoBackdrop(
     book: BookInfoBookUi,
     style: BookInfoBackdropStyle,
     usesDefaultCover: Boolean,
-    sharedCoverKey: String?,
+    blurVisible: Boolean,
     onNetworkCoverLoadError: (String?) -> Unit,
 ) {
     val backdropState = remember(
@@ -1190,6 +1195,18 @@ private fun BookInfoBackdrop(
         LegadoTheme.seedColor,
         0.42f
     )
+    val blurTarget = if (blurVisible) 1f else 0f
+    val blurAlpha = animateFloatAsState(
+        targetValue = blurTarget,
+        animationSpec = tween(durationMillis = if (blurTarget > 0f) 420 else 160),
+        label = "book-info-backdrop-blur",
+    )
+    val showSharpLayer by remember(blurAlpha) {
+        derivedStateOf { blurAlpha.value < 0.999f }
+    }
+    val showBlurLayer by remember(blurAlpha) {
+        derivedStateOf { blurAlpha.value > 0.001f }
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1201,31 +1218,70 @@ private fun BookInfoBackdrop(
             label = "BackdropCrossfade"
         ) { currentBook ->
             if (currentBook.style.showCover) {
-                BookCoverImage(
-                    name = currentBook.name,
-                    author = currentBook.author,
-                    path = currentBook.coverPath,
-                    sourceOrigin = currentBook.sourceOrigin,
-                    // 与书架/详情页头图共用同一内存缓存键，避免转场里再解码一张不同键的
-                    // 模糊背景图；模糊后 24dp 的观感不变。
-                    sharedCoverKey = sharedCoverKey,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(480.dp)
-                        .then(
-                            when {
-                                currentBook.style.washoutCover -> Modifier.alpha(0.18f)
-                                currentBook.style.blurCover -> Modifier.blur(24.dp)
-                                else -> Modifier
-                            }
-                        ),
-                    contentScale = ContentScale.Crop,
-                    showLoadingPlaceholder = false,
-                    onError = { onNetworkCoverLoadError(currentBook.coverPath) },
-                    requestBuilder = {
-                        size(Size(384, 384))
+                val coverCacheKey = currentBook.coverPath?.let { "$it#book-info-backdrop" }
+                if (currentBook.style.blurCover) {
+                    // 静止页保留 24dp 模糊；进出详情转场期间先画清晰封面，落稳后再淡入模糊，
+                    // 避免共享元素缩放动画每一帧都重算全屏模糊。
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(480.dp)
+                    ) {
+                        if (showSharpLayer) {
+                            BookCoverImage(
+                                name = currentBook.name,
+                                author = currentBook.author,
+                                path = currentBook.coverPath,
+                                sourceOrigin = currentBook.sourceOrigin,
+                                memoryCacheKey = coverCacheKey,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                                showLoadingPlaceholder = false,
+                                onError = { onNetworkCoverLoadError(currentBook.coverPath) },
+                                requestBuilder = { size(Size(720, 720)) },
+                            )
+                        }
+                        if (showBlurLayer) {
+                            BookCoverImage(
+                                name = currentBook.name,
+                                author = currentBook.author,
+                                path = currentBook.coverPath,
+                                sourceOrigin = currentBook.sourceOrigin,
+                                memoryCacheKey = coverCacheKey,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer { alpha = blurAlpha.value }
+                                    .blur(24.dp),
+                                contentScale = ContentScale.Crop,
+                                showLoadingPlaceholder = false,
+                                onError = { onNetworkCoverLoadError(currentBook.coverPath) },
+                                requestBuilder = { size(Size(720, 720)) },
+                            )
+                        }
                     }
-                )
+                } else {
+                    BookCoverImage(
+                        name = currentBook.name,
+                        author = currentBook.author,
+                        path = currentBook.coverPath,
+                        sourceOrigin = currentBook.sourceOrigin,
+                        memoryCacheKey = coverCacheKey,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(480.dp)
+                            .then(
+                                if (currentBook.style.washoutCover) {
+                                    Modifier.alpha(0.18f)
+                                } else {
+                                    Modifier
+                                }
+                            ),
+                        contentScale = ContentScale.Crop,
+                        showLoadingPlaceholder = false,
+                        onError = { onNetworkCoverLoadError(currentBook.coverPath) },
+                        requestBuilder = { size(Size(720, 720)) },
+                    )
+                }
             }
         }
         if (style.applySeedOverlay) {
@@ -1418,6 +1474,9 @@ private fun BookInfoHeader(
                             animatedVisibilityScope = animatedVisibilityScope,
                             sharedCoverKey = sharedCoverKey,
                             onImageAspectRatio = onCoverImageAspectRatio,
+                            // 详情页头图外层已按真实比例给出 270×150dp 以内的边界，
+                            // 关闭组件内置 5:7，横版/非 5:7 竖版完整显示不再被裁。
+                            applyDefaultCoverAspectRatio = false,
                         )
                     }
                 }

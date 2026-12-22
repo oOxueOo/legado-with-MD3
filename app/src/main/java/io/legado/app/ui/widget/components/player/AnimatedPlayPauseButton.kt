@@ -49,7 +49,7 @@ fun AnimatedPlayPauseButton(
     showContainer: Boolean = true,
     /** 图标/加载圈取色；不给就按主题容器色推。浮层上通常传白色。 */
     tint: Color = Color.Unspecified,
-    /** 音频/听书使用固定正圆与固定底色，只保留三角 ↔ 双竖线形变；视频保持原八瓣动画。 */
+    /** 音频/听书使用固定正圆，只保留三角 ↔ 双竖线形变；视频保持原八瓣动画。 */
     fixedCircle: Boolean = false,
 ) {
     val transition = updateTransition(targetState = isPlaying, label = "PlayerPlayPause")
@@ -61,14 +61,14 @@ fun AnimatedPlayPauseButton(
         transitionSpec = { tween(durationMillis = 300, easing = FastOutSlowInEasing) },
         label = "PlayerPlayPauseContainer",
     ) { playing ->
-        if (fixedCircle || playing) LegadoTheme.colorScheme.primaryContainer
+        if (playing) LegadoTheme.colorScheme.primaryContainer
         else LegadoTheme.colorScheme.secondaryContainer
     }
     val contentColor by transition.animateColor(
         transitionSpec = { tween(durationMillis = 300, easing = FastOutSlowInEasing) },
         label = "PlayerPlayPauseContent",
     ) { playing ->
-        if (fixedCircle || playing) LegadoTheme.colorScheme.onPrimaryContainer
+        if (playing) LegadoTheme.colorScheme.onPrimaryContainer
         else LegadoTheme.colorScheme.onSecondaryContainer
     }
     val interactionSource = remember { MutableInteractionSource() }
