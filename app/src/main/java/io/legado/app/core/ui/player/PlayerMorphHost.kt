@@ -3,7 +3,6 @@ package io.legado.app.core.ui.player
 import android.os.Build
 import android.view.RoundedCorner
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,12 +33,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
@@ -50,7 +45,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.Velocity
 import io.legado.app.ui.book.readaloud.morph.LocalReadAloudMorph
 import io.legado.app.ui.book.readaloud.morph.PlayerPanelCornerRadii
 import io.legado.app.ui.book.readaloud.morph.ReadAloudMorphState
@@ -64,13 +58,9 @@ import io.legado.app.ui.theme.ThemeOverrideState
 import io.legado.app.ui.widget.components.image.cover.BookCoverImage
 import io.legado.app.ui.widget.components.player.PlayerBackground
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
-
-/** 拖动结算时用速度投影的时长：0.1s 后进度落在哪，就按哪边吸附。 */
-private const val SETTLE_PROJECTION_SECONDS = 0.1f
 
 /** 飞行封面的固定解码尺寸：够 52% 宽的播放页封面清晰，又不随布局尺寸变化而重发请求。 */
 private val FLYING_COVER_DECODE_SIZE = coil3.size.Size(1024, 1024)
@@ -105,7 +95,6 @@ fun PlayerMorphHost(
     awaitCapsuleAnchor: Boolean = false,
     backEnabled: Boolean = true,
     predictiveBackEnabled: Boolean = true,
-    verticalDragEnabled: Boolean = true,
     onBeforeCollapse: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     content: @Composable (onCollapse: () -> Unit) -> Unit,
@@ -253,53 +242,6 @@ fun PlayerMorphHost(
                         morph.reportScreenCorners(PlayerPanelCornerRadii.Zero)
                     }
                 }
-                .then(
-                    if (verticalDragEnabled) {
-                        Modifier
-                            .pointerInput(morph) {
-                                val velocityTracker = VelocityTracker()
-                                detectVerticalDragGestures(
-                                    onDragStart = {
-                                        velocityTracker.resetTracking()
-                                        morph.dragging = true
-                                    },
-                                    onVerticalDrag = { change, dragAmount ->
-                                        velocityTracker.addPosition(
-                                            change.uptimeMillis,
-                                            change.position
-                                        )
-                                        if (dragAmount < 0f && morph.progress.value >= 1f) {
-                                            return@detectVerticalDragGestures
-                                        }
-                                        change.consume()
-                                        scope.launch {
-                                            morph.progress.snapTo(
-                                                (morph.progress.value - dragAmount / morph.dragRangePx())
-                                                    .coerceIn(0f, 1f)
-                                            )
-                                        }
-                                    },
-                                    onDragEnd = {
-                                        morph.dragging = false
-                                        settleMorph(
-                                            morph = morph,
-                                            scope = scope,
-                                            onCollapse = collapse,
-                                            progressVelocity = morphDragVelocity(
-                                                velocityTracker,
-                                                morph
-                                            ),
-                                        )
-                                    },
-                                    onDragCancel = {
-                                        morph.dragging = false
-                                        settleMorph(morph, scope, collapse, 0f)
-                                    },
-                                )
-                            }
-                            .nestedScroll(morphCollapseNestedScroll(morph, scope, collapse))
-                    } else Modifier
-                ),
         ) {
             MorphPanelSurface(
                 morph = morph,
@@ -532,81 +474,6 @@ private fun MorphFlyingCover(
                 )
             },
     )
-}
-
-/**
- * 可滚动页面的下拉收起：只在内容已经滚到顶部、仍有下滑余量时接管。
- *
- * 用 `onPostScroll`（子节点消费之后剩下的位移）而不是 `onPreScroll`，
- * 这样正文 / 目录滚动优先，两者不打架。
- */
-private fun morphCollapseNestedScroll(
-    morph: ReadAloudMorphState,
-    scope: CoroutineScope,
-    onCollapse: (Float) -> Unit,
-): NestedScrollConnection = object : NestedScrollConnection {
-    override fun onPostScroll(
-        consumed: Offset,
-        available: Offset,
-        source: NestedScrollSource,
-    ): Offset {
-        if (source != NestedScrollSource.UserInput) return Offset.Zero
-        if (available.y <= 0f || morph.progress.value <= 0f) return Offset.Zero
-        morph.dragging = true
-        val delta = available.y / morph.dragRangePx()
-        scope.launch {
-            morph.progress.snapTo((morph.progress.value - delta).coerceIn(0f, 1f))
-        }
-        return Offset(0f, available.y)
-    }
-
-    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-        // 只有真的被这条通道驱动过才结算，普通列表惯性不受影响。
-        if (morph.dragging) {
-            morph.dragging = false
-            settleMorph(
-                morph = morph,
-                scope = scope,
-                onCollapse = onCollapse,
-                progressVelocity = -available.y / morph.dragRangePx(),
-            )
-        }
-        return Velocity.Zero
-    }
-}
-
-/**
- * 把手势速度换算成进度速度（进度/秒）。
- *
- * 手指向上 = 进度变大，而 [VelocityTracker] 的 y 轴向上为负，所以取反。
- */
-private fun morphDragVelocity(
-    tracker: VelocityTracker,
-    morph: ReadAloudMorphState,
-): Float = -tracker.calculateVelocity().y / morph.dragRangePx()
-
-/**
- * 拖动结束后的结算：按「当前进度 + 速度投影」判断落点，决定吸附回展开还是真正收起。
- *
- * 光看当前进度会在轻甩时判错方向；光看速度又会让慢速拖过一半时弹回去。
- *
- * 收起必须走 [onCollapse]（动画归零 + 关闭播放页），否则会停在进度 0 的空面板、
- * 而两个胶囊按 `1 - progress` 已经淡到看不见。
- */
-private fun settleMorph(
-    morph: ReadAloudMorphState,
-    scope: CoroutineScope,
-    onCollapse: (Float) -> Unit,
-    progressVelocity: Float = 0f,
-) {
-    scope.launch {
-        val projected = morph.progress.value + progressVelocity * SETTLE_PROJECTION_SECONDS
-        if (projected >= 0.5f) {
-            morph.animateTo(1f, initialVelocity = progressVelocity)
-        } else {
-            onCollapse(progressVelocity)
-        }
-    }
 }
 
 /**

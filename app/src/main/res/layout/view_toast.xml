@@ -9,7 +9,7 @@
         android:id="@+id/cv_toast"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        app:cardCornerRadius="12dp"
+        app:cardCornerRadius="999dp"
         app:cardElevation="2dp"
         app:cardUseCompatPadding="true">
 
@@ -18,9 +18,8 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:gravity="center_horizontal"
-            android:paddingHorizontal="16dp"
-            android:paddingTop="8dp"
-            android:paddingBottom="10dp" />
+            android:paddingHorizontal="20dp"
+            android:paddingVertical="9dp" />
 
     </androidx.cardview.widget.CardView>
 

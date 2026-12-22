@@ -367,7 +367,8 @@ fun Context.shareWithQr(
 fun Context.sendToClip(text: String) {
     val clipData = ClipData.newPlainText(null, text)
     clipboardManager.setPrimaryClip(clipData)
-    longToastOnUi(R.string.copy_complete)
+    // 用自绘无图标胶囊提示，避免 Android 13+ 系统 Toast 前面带默认应用图标。
+    longToastForJs(R.string.copy_complete)
 }
 
 fun Context.getClipText(): String? {

@@ -67,7 +67,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
-import androidx.compose.material3.MediumFlexibleTopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -866,9 +866,9 @@ private fun BookInfoTransparentTopAppBar(
         }
     } else {
         if (isMochi) ProvideMochiScrollBlurProgress { scrollBehavior.collapsedFraction }
-        MediumFlexibleTopAppBar(
+        TopAppBar(
             modifier = hazeState?.let { Modifier.responsiveHazeEffectFixedStyle(it) } ?: Modifier,
-            title = { AppText(text = "", maxLines = 1) },
+            title = {},
             navigationIcon = {
                 // This M3 slot contributes 4dp itself. Complete Mochi's 16dp edge margin.
                 TopBarNavigationButton(

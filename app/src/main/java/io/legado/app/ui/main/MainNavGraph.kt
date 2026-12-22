@@ -214,42 +214,45 @@ import kotlinx.coroutines.withContext
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
-/** 全屏书页（阅读/漫画）走普通 nav3 场景：与文本阅读页同一段 600ms 交叉淡入淡出。 */
-private fun readerEntryMetadata(predictiveBackEnabled: Boolean) = metadata {
-    put(NavDisplay.TransitionKey) {
-        fadeIn(animationSpec = tween(600)) togetherWith fadeOut(animationSpec = tween(600))
-    }
-    put(NavDisplay.PopTransitionKey) {
-        fadeIn(animationSpec = tween(600)) togetherWith fadeOut(animationSpec = tween(600))
-    }
-    if (predictiveBackEnabled) {
-        put(NavDisplay.PredictivePopTransitionKey) { _ ->
-            fadeIn(animationSpec = tween(600)) togetherWith fadeOut(animationSpec = tween(600))
-        }
-    }
-}
+/** 详情页、小说/漫画阅读页、视频播放页统一：进入从右轻滑淡入，退出向右轻滑淡出。 */
+private const val ContentPageEnterMillis = 360
+private const val ContentPageEnterFadeMillis = 280
+private const val ContentPageExitMillis = 320
+private const val ContentPageExitFadeMillis = 240
 
-
-/** 详情页走横向淡入淡出：只做轻微横移 + 透明度，不做封面缩放和实时模糊。 */
-private fun bookInfoEntryMetadata(predictiveBackEnabled: Boolean) = metadata {
+private fun contentPageEntryMetadata(predictiveBackEnabled: Boolean) = metadata {
     val enter = slideInHorizontally(
-        animationSpec = tween(300, easing = FastOutSlowInEasing)
+        animationSpec = tween(ContentPageEnterMillis, easing = FastOutSlowInEasing)
     ) { fullWidth -> fullWidth / 5 } + fadeIn(
-        animationSpec = tween(220, easing = LinearOutSlowInEasing)
+        animationSpec = tween(ContentPageEnterFadeMillis, easing = LinearOutSlowInEasing)
     )
-    val exit = fadeOut(animationSpec = tween(120, easing = LinearOutSlowInEasing))
-    val popEnter = fadeIn(animationSpec = tween(240, easing = LinearOutSlowInEasing))
+    val forwardExit = slideOutHorizontally(
+        animationSpec = tween(ContentPageExitMillis, easing = FastOutSlowInEasing)
+    ) { fullWidth -> -(fullWidth / 4) } + fadeOut(
+        animationSpec = tween(ContentPageExitFadeMillis, easing = LinearOutSlowInEasing)
+    )
+    val popEnter = slideInHorizontally(
+        animationSpec = tween(ContentPageEnterMillis, easing = FastOutSlowInEasing)
+    ) { fullWidth -> -(fullWidth / 4) } + fadeIn(
+        animationSpec = tween(ContentPageEnterFadeMillis, easing = LinearOutSlowInEasing)
+    )
     val popExit = slideOutHorizontally(
-        animationSpec = tween(300, easing = FastOutSlowInEasing)
-    ) { fullWidth -> fullWidth / 5 } + fadeOut(
-        animationSpec = tween(240, easing = LinearOutSlowInEasing)
+        animationSpec = tween(ContentPageExitMillis, easing = FastOutSlowInEasing)
+    ) { fullWidth -> fullWidth / 4 } + fadeOut(
+        animationSpec = tween(ContentPageExitFadeMillis, easing = LinearOutSlowInEasing)
     )
-    put(NavDisplay.TransitionKey) { enter togetherWith exit }
+    put(NavDisplay.TransitionKey) { enter togetherWith forwardExit }
     put(NavDisplay.PopTransitionKey) { popEnter togetherWith popExit }
     if (predictiveBackEnabled) {
         put(NavDisplay.PredictivePopTransitionKey) { _ -> popEnter togetherWith popExit }
     }
 }
+
+private fun readerEntryMetadata(predictiveBackEnabled: Boolean) =
+    contentPageEntryMetadata(predictiveBackEnabled)
+
+private fun bookInfoEntryMetadata(predictiveBackEnabled: Boolean) =
+    contentPageEntryMetadata(predictiveBackEnabled)
 
 /** Keep parent overlays composed while the destination owns its presentation. */
 private fun modalOverlayEntryMetadata(): Map<String, Any> =
@@ -1246,7 +1249,9 @@ fun MainActivity.mainEntryProvider(
         }
     }
 
-    entry<MainRouteVideoPlay> { route ->
+    entry<MainRouteVideoPlay>(
+        metadata = contentPageEntryMetadata(configuration.appShell.predictiveBackEnabled)
+    ) { route ->
         val bookUrl = route.bookUrl
         val rssArticle = route.rssLink?.let { link ->
             RssArticle(
@@ -2181,7 +2186,6 @@ internal fun MainActivity.AudioPlayerMorphOverlay(
         visible = visible,
         awaitCapsuleAnchor = awaitCapsuleAnchor,
         predictiveBackEnabled = predictiveBackEnabled,
-        verticalDragEnabled = true,
         onBeforeCollapse = refreshAudioAnchor,
         backEnabled = uiState.activeSheet == null && !showAudioChangeSource,
         onDismiss = ::finishAudioPlay,

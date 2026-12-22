@@ -132,6 +132,7 @@ import io.legado.app.utils.eventBus.FlowEventBus
 import io.legado.app.utils.showDialogFragment
 import io.legado.app.utils.startActivity
 import io.legado.app.utils.toastOnUi
+import io.legado.app.utils.clearLegacySystemUiFlags
 import io.legado.app.utils.toggleSystemBar
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers.IO
@@ -460,6 +461,7 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
         super.onCreate(savedInstanceState)
 
         if (checkStartupRoute()) return
+        if (startupOverlayPending) showStartupWelcomeBackground()
         val shouldAutoCheckUpdate = startupUpdateCheckGate.consume(
             otherSettingsGateway.currentSettings.autoCheckUpdateOnStart
         )
@@ -898,11 +900,23 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
             }
         }
 
+        val hadReaderRouteInStack = remember {
+            mutableStateOf(backStack.any { it is MainRouteReadBook || it is MainRouteReadManga })
+        }
         LaunchedEffect(backStack) {
             snapshotFlow { backStack.toList() }
-                .collect {
+                .collect { stack ->
+                    val hasReaderRoute = stack.any { it is MainRouteReadBook || it is MainRouteReadManga }
+                    if (hadReaderRouteInStack.value && !hasReaderRoute) {
+                        // 系统返回/预测性返回不经过 ReadBookController.closeReadBook：
+                        // 路由一弹出（退出动画开始）就清旧沉浸标记并恢复系统栏，
+                        // 不等 onDispose，也不让退场动画结束前书架处于不可操作状态。
+                        clearLegacySystemUiFlags()
+                        toggleSystemBar(configuration.appShell.showStatusBar)
+                    }
+                    hadReaderRouteInStack.value = hasReaderRoute
                     // 兜底同步：预测性返回、系统返回手势等不经过 navigateToRoute/navigateBack 的路径
-                    navRouteTracker.onBackStackChanged(it)
+                    navRouteTracker.onBackStackChanged(stack)
                     MainNavigator.onBackStackChanged()
                 }
         }
@@ -1184,8 +1198,13 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
                 }
                 // 关闭预见性返回时由宿主在导航层之前接管返回：手势不跟手预览，
                 // 松手后走普通出栈，popTransitionSpec 的返回动画照常播放。
+                val atMainRoot = activeRoute == MainRouteHome &&
+                    backStack.size <= 1 &&
+                    !playerVisible && !morphPresent
                 BackHandler(
-                    enabled = shouldHandleActivityBack(
+                    // 根页无论是否开启预测性返回都要先接管返回，才能实现“两次返回退出”；
+                    // 关闭预测性返回时继续由宿主统一接管所有层级。
+                    enabled = atMainRoot || shouldHandleActivityBack(
                         predictiveBackEnabled = configuration.appShell.predictiveBackEnabled,
                         playerPresent = playerVisible || morphPresent,
                     )
@@ -1227,7 +1246,10 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
         TextSheetHost()
         StartupOverlayHost(
             showInitially = startupOverlayPending,
-            onFinished = { startupOverlayPending = false },
+            onFinished = {
+                startupOverlayPending = false
+                clearStartupWelcomeBackground()
+            },
         )
     }
 

@@ -45,6 +45,7 @@ import io.legado.app.ui.theme.AppTheme
 import io.legado.app.ui.theme.ComposeEngine
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.theme.StartupThemeCache
+import io.legado.app.ui.theme.StartupWelcomeDrawable
 import io.legado.app.ui.theme.rememberOpaqueColorScheme
 import io.legado.app.utils.LogUtils
 import io.legado.app.utils.disableAutoFill
@@ -193,6 +194,30 @@ abstract class BaseComposeActivity(
 
     private var windowBgImage: Bitmap? = null
     private var windowBgColor: Int? = null
+    private var startupWelcomeDrawable: StartupWelcomeDrawable? = null
+
+    /**
+     * 冷启动首个窗口帧直接画整屏欢迎页；Compose 首帧接管后由 [clearStartupWelcomeBackground]
+     * 恢复普通窗口背景。
+     */
+    protected fun showStartupWelcomeBackground() {
+        if (transparent) return
+        val isDark = lastUiConfiguration?.isDarkTheme ?: false
+        val backgroundColor = StartupThemeCache.windowBackground(this, isDark)
+            ?: windowBgColor
+            ?: themeColor(com.google.android.material.R.attr.colorSurface)
+        val primaryColor = StartupThemeCache.primary(this, isDark)
+            ?: themeColor(androidx.appcompat.R.attr.colorPrimary)
+        val drawable = StartupWelcomeDrawable(this, backgroundColor, primaryColor)
+        startupWelcomeDrawable = drawable
+        window.setBackgroundDrawable(drawable)
+    }
+
+    protected fun clearStartupWelcomeBackground() {
+        if (startupWelcomeDrawable == null) return
+        startupWelcomeDrawable = null
+        applyWindowBackground()
+    }
 
     open fun upBackgroundImage() {
         val image = try {
@@ -208,6 +233,10 @@ abstract class BaseComposeActivity(
     }
 
     private fun applyWindowBackground() {
+        startupWelcomeDrawable?.let {
+            window.setBackgroundDrawable(it)
+            return
+        }
         val image = windowBgImage
         fun colorDrawable() =
             (windowBgColor ?: themeColor(com.google.android.material.R.attr.colorSurface)).toDrawable()

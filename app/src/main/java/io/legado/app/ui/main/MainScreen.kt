@@ -368,13 +368,16 @@ fun MainScreen(
     val useLiquidGlass = useFloatingBottomBar && engine != ComposeEngine.Oxygen &&
             mainUiState.useFloatingBottomBarLiquidGlass &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    // 主页面横向切换期间只保留普通底栏与页面内容，停掉毛玻璃/背景模糊，落定后恢复。
+    val mainPagerScrolling = pagerState.isScrollInProgress
+    val liquidGlassActive = useLiquidGlass && !mainPagerScrolling
     var floatingFooterHeight by remember { mutableStateOf(0.dp) }
     val alwaysShowLabel = labelVisibilityMode == "labeled"
     val showLabel = !isUnlabeled
     val isMochi = engine == ComposeEngine.Mochi
     val themeSettings = LocalAppUiConfiguration.current.theme
     val isEInkTheme = themeSettings.isEInkAppTheme
-    val useMiuixGlassNavigation = engine == ComposeEngine.Miuix && useLiquidGlass &&
+    val useMiuixGlassNavigation = engine == ComposeEngine.Miuix && liquidGlassActive &&
         themeSettings.useHyperOs4Components
     val mochiPageBackdrop = if (isMochi && useLiquidGlass) rememberMochiBackdrop(LegadoTheme.colorScheme.background) else null
     val pageBackground = LegadoTheme.colorScheme.background
@@ -399,6 +402,16 @@ fun MainScreen(
             drawContent()
         }
     } else null
+    val mainPageBackdropModifier = if (liquidGlassActive) {
+        Modifier.mochiBackdropSource(mochiPageBackdrop).then(
+            when {
+                floatingBarBackdrop != null -> Modifier.layerBackdrop(floatingBarBackdrop)
+                miuixPageBackdrop != null -> Modifier.miuixLayerBackdrop(miuixPageBackdrop)
+                couiNavigation != null -> Modifier.couiBackdrop(couiNavigation.backdrop)
+                else -> Modifier
+            },
+        )
+    } else Modifier
     val mochiTabs = destinations.map { destination ->
         val label = stringResource(destination.labelId)
         val iconPath = mainUiState.customIconPath(destination)
@@ -774,16 +787,7 @@ fun MainScreen(
                     .padding(padding)
                     .consumeWindowInsets(padding)
             ) {
-                Box(
-                    modifier = Modifier.mochiBackdropSource(mochiPageBackdrop).then(
-                        when {
-                            floatingBarBackdrop != null -> Modifier.layerBackdrop(floatingBarBackdrop)
-                            miuixPageBackdrop != null -> Modifier.miuixLayerBackdrop(miuixPageBackdrop)
-                            couiNavigation != null -> Modifier.couiBackdrop(couiNavigation.backdrop)
-                            else -> Modifier
-                        },
-                    ),
-                ) {
+                Box(modifier = mainPageBackdropModifier) {
                     HorizontalPager(
                         state = pagerState,
                         pageNestedScrollConnection = bottomBarScrollConnection,
@@ -943,9 +947,9 @@ fun MainScreen(
                         label = "homePlaybackControls",
                     )
                     CompositionLocalProvider(
-                        LocalMochiBackdrop provides mochiPageBackdrop,
-                        LocalMiuixBarBackdrop provides miuixPageBackdrop,
-                        LocalCouiFloatingNavigation provides couiNavigation,
+                        LocalMochiBackdrop provides mochiPageBackdrop.takeIf { liquidGlassActive },
+                        LocalMiuixBarBackdrop provides miuixPageBackdrop.takeIf { liquidGlassActive },
+                        LocalCouiFloatingNavigation provides couiNavigation.takeIf { liquidGlassActive },
                     ) {
                         FloatingNavigationContainer(
                             modifier = Modifier.align(Alignment.BottomCenter),
@@ -987,7 +991,7 @@ fun MainScreen(
                                     Modifier.align(Alignment.BottomStart)
                                         .offset(x = navigationStartInset).width(navigationWidth),
                                     showLabel = showLabel, alwaysShowLabel = alwaysShowLabel,
-                                    floating = true, glass = useLiquidGlass,
+                                    floating = true, glass = liquidGlassActive,
                                 )
                             } else if (useMiuixGlassNavigation && !hasCustomIcons &&
                                 !playbackControlsExpanded && expansion <= 0f
@@ -1044,9 +1048,9 @@ fun MainScreen(
                                         handleMainDestinationClick(index, destination)
                                     }
                                 },
-                                backdrop = floatingBarBackdrop,
+                                backdrop = floatingBarBackdrop.takeIf { liquidGlassActive },
                                 tabsCount = destinations.size,
-                                isBlurEnabled = useLiquidGlass,
+                                isBlurEnabled = liquidGlassActive,
                                 hasCustomIcons = hasCustomIcons,
                             ) {
                                 destinations.forEachIndexed { index, destination ->
@@ -1107,8 +1111,8 @@ fun MainScreen(
                                 morph = readAloudMorph,
                                 anchorPreview = capsuleAnchorPreview,
                                 // 与悬浮底栏共用同一份 backdrop，液态玻璃开关一致。
-                                backdrop = floatingBarBackdrop,
-                                isBlurEnabled = useLiquidGlass,
+                                backdrop = floatingBarBackdrop.takeIf { liquidGlassActive },
+                                isBlurEnabled = liquidGlassActive,
                                 controlsExpanded = playbackControlsExpanded,
                                 expansion = expansion,
                                 width = capsuleWidth,

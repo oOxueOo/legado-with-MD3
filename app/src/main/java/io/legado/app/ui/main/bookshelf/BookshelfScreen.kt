@@ -484,10 +484,10 @@ fun BookshelfScreen(
     val latestGroups by rememberUpdatedState(uiState.groups)
     val latestSelectedGroupId by rememberUpdatedState(uiState.selectedGroupId)
 
-    // 分组切换只在页面跨过半格时提交一次，落定后不再回写 uiState 或二次对齐 pager。
-    // 否则书架内容会先按旧分组组合，落定后再整屏换新分组，出现可见抖动。
+    // 滑动过程中不改分组状态，避免半页时整屏按新分组重组导致掉帧/回弹；
+    // Pager 落定后再提交 ChangeGroup，且不回写 pager，避免二次对齐。
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.currentPage }
+        snapshotFlow { pagerState.settledPage }
             .distinctUntilChanged()
             .collect { page ->
                 val groups = latestGroups
@@ -563,7 +563,7 @@ fun BookshelfScreen(
         onIntent(BookshelfIntent.ToggleBookSelection(bookUrl))
     }
 
-    LaunchedEffect(pagerState.currentPage, isInFolderRoot) {
+    LaunchedEffect(pagerState.settledPage, isInFolderRoot) {
         clearSelection()
     }
 
@@ -625,7 +625,7 @@ fun BookshelfScreen(
     val pagerBottomBarState = LocalMainPagerBottomBarState.current
     val mainPageIndex = LocalMainPageIndex.current
     // 切换分组后重新露出底部页签，否则用户要先下拉一次才能看到导航。
-    LaunchedEffect(pagerState.currentPage) {
+    LaunchedEffect(pagerState.settledPage) {
         pagerBottomBarState?.reveal()
     }
     val showAlternateSearchInMenu = LegadoTheme.composeEngine == ComposeEngine.Coui ||
@@ -1134,7 +1134,8 @@ fun BookshelfScreen(
                                         if (this != null) Modifier.skipToLookaheadSize() else Modifier
                                     }
                                 ),
-                            beyondViewportPageCount = 0,
+                            // 三组页面都很重，相邻页预组合，避免滑入第一帧才测量/取图造成掉帧。
+                            beyondViewportPageCount = 1,
                             key = { if (it < uiState.groups.size) uiState.groups[it].groupId else it }
                         ) { pageIndex ->
                             val group = uiState.groups.getOrNull(pageIndex)
@@ -1313,15 +1314,19 @@ fun BookshelfScreen(
                         onSelect = { group ->
                             val targetIndex =
                                 uiState.groups.indexOfFirst { it.groupId == group.groupId }
+                            val needScroll = targetIndex >= 0 &&
+                                pagerState.currentPage != targetIndex
                             if (targetIndex >= 0) {
                                 scope.launch {
-                                    if (pagerState.currentPage != targetIndex) {
+                                    if (needScroll) {
                                         pagerState.animateScrollToPage(targetIndex)
                                     }
                                 }
                             }
-                            if (uiState.isSearch ||
-                                uiState.selectedGroupId != group.groupId
+                            // 需要翻页时等 Pager 落定后的 settledPage 统一提交 ChangeGroup，
+                            // 否则菜单选择会在动画中途整屏重组，造成回弹/掉帧。
+                            if (!needScroll && (uiState.isSearch ||
+                                    uiState.selectedGroupId != group.groupId)
                             ) {
                                 onIntent(BookshelfIntent.ChangeGroup(group.groupId))
                             }
