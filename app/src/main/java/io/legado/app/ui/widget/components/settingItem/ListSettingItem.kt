@@ -7,7 +7,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
@@ -22,6 +26,7 @@ import io.legado.app.ui.theme.LocalHasMiuixPopupHost
 import io.legado.app.ui.theme.LocalMiuixBarBackdrop
 import io.legado.app.ui.widget.components.SplicedColumnDivider
 import io.legado.app.ui.widget.components.menu.AppChoiceOption
+import kotlinx.coroutines.delay
 import kotlinx.collections.immutable.toImmutableList
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
@@ -46,12 +51,21 @@ fun DropdownListSettingItem(
     /**
      * 选中后等弹层收起再回调。切换根主题这类会立刻重建 composition 的操作必须开启：
      * Mochi 的浮层挂在 DecorView 上，测量期间摘除子视图会出问题。默认 false。
-     * Miuix 原生 spinner / 无 popup host 的 tiny 分支不涉及 DecorView 浮层，忽略此参数。
+     * Miuix spinner 会挂根 Scaffold overlay：开启后延迟到收起动画结束再提交，避免立刻拆根主题崩溃；
+     * 无 popup host 的 tiny 分支忽略此参数。
      */
     commitAfterDismiss: Boolean = false,
     onValueChange: (String) -> Unit
 ) {
     val composeEngine = LegadoTheme.composeEngine
+    var pendingValue by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pendingValue) {
+        val value = pendingValue ?: return@LaunchedEffect
+        // Miuix 下拉弹层收起/卸载约 150ms，多留余量等组合完全卸载后再切换根主题。
+        delay(350)
+        pendingValue = null
+        onValueChange(value)
+    }
 
     // window 级 Miuix 弹层没有 popup host，host-based preference 弹不出；tiny 系列自带
     // Miuix 的 WindowListPopup，与宿主弹层同属 window 级，不退回 M3。
@@ -94,6 +108,7 @@ fun DropdownListSettingItem(
                 when {
                     !enabled -> Unit
                     value in unavailableValues -> onUnavailableSelected?.invoke(value)
+                    commitAfterDismiss -> pendingValue = value
                     else -> onValueChange(value)
                 }
             }

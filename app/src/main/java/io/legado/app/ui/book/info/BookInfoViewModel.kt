@@ -1166,10 +1166,8 @@ class BookInfoViewModel(
                         dbBook.updateTo(loadedBook)
                         inBookshelf = true
                     }
-                    val previousCover = currentBook?.getDisplayCover()
-                    if (previousCover != loadedBook.getDisplayCover()) {
-                        CoverFileCache.evictByBookUrl(loadedBook.bookUrl)
-                    }
+                    // 封面 URL/token 刷新只代表展示地址变化，不再清理本地封面缓存；
+                    // 新封面拉到后由 CoverFileCache.write 原子替换别名，显式换封面/换源/删书仍会清理。
                     currentBook = loadedBook
                     if (inBookshelf) {
                         bookRepository.savePreservingReadingProgress(loadedBook)

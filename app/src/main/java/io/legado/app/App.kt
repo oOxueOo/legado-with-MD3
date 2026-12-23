@@ -61,6 +61,7 @@ import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.config.ThemeConfigStore
 import io.legado.app.help.config.ThemeConfigStore.applyDayNightInit
 import io.legado.app.help.coroutine.Coroutine
+import io.legado.app.help.coil.CoverFileCache
 import io.legado.app.help.http.Cronet
 import io.legado.app.help.http.ObsoleteUrlFactory
 import io.legado.app.help.http.okHttpClient
@@ -180,6 +181,10 @@ class App : Application(), SingletonImageLoader.Factory {
             }
         }
         super.onCreate()
+        // 封面缓存索引（含别名与比例）一次性读入内存，组合期间不再查文件/SharedPreferences；
+        // 小预览图的后台补齐与解码预热放到 IO 线程，不拖慢冷启动。
+        CoverFileCache.initIndex()
+        Coroutine.async { CoverFileCache.warmUpPreviews() }
         FirebaseManager.init(this)
         CrashHandler(this)
         if (isDebuggable) {

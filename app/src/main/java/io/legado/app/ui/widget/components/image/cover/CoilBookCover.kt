@@ -1,5 +1,6 @@
 package io.legado.app.ui.widget.components.image.cover
 
+import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.text.Layout
@@ -39,6 +40,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -113,6 +115,21 @@ internal fun usesDefaultBookCover(path: String?): Boolean {
     return LocalAppUiConfiguration.current.cover.useDefaultCover || isDefaultCoverPath(path)
 }
 
+@Composable
+private fun rememberCoverPreviewBitmap(path: String?, bookUrl: String?): Bitmap? {
+    var preview by remember(path, bookUrl) {
+        mutableStateOf(
+            if (isDefaultCoverPath(path)) null else CoverFileCache.previewBitmap(path, bookUrl)
+        )
+    }
+    LaunchedEffect(path, bookUrl) {
+        if (preview == null && !isDefaultCoverPath(path)) {
+            preview = CoverFileCache.loadPreviewBitmap(path, bookUrl)
+        }
+    }
+    return preview
+}
+
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun BookCoverImage(
@@ -164,6 +181,8 @@ fun BookCoverImage(
         } else {
             randomPath
         }
+    val previewBitmap = rememberCoverPreviewBitmap(finalPath, bookUrl)
+    val hasPreview = previewBitmap != null
     var isOnlineCoverLoaded by remember(finalPath) { mutableStateOf(false) }
     var onlineCoverLoadFailed by remember(finalPath) { mutableStateOf(false) }
 
@@ -173,13 +192,21 @@ fun BookCoverImage(
             onlineCoverLoadFailed = false
         }
     }
+    LaunchedEffect(hasPreview) {
+        if (hasPreview) {
+            isOnlineCoverLoaded = true
+            onlineCoverLoadFailed = false
+        }
+    }
 
     val isUsingDefaultCover = finalPath == null || onlineCoverLoadFailed
-    val showLoadingDefault = sharedCoverKey == null && !isOnlineCoverLoaded
+    val showLoadingDefault = sharedCoverKey == null && !isOnlineCoverLoaded && !hasPreview
     val showCustomDefault = hasCustomDefault &&
         !isOnlineCoverLoaded &&
+        !hasPreview &&
         (isUsingDefaultCover || showLoadingDefault)
-    val showDefaultIcon = !hasCustomDefault &&
+    val showDefaultIcon = !hasPreview &&
+        !hasCustomDefault &&
         (
             isUsingDefaultCover ||
                 (showLoadingPlaceholder && showLoadingDefault)
@@ -235,6 +262,15 @@ fun BookCoverImage(
             }
         }
 
+        if (previewBitmap != null) {
+            Image(
+                bitmap = previewBitmap.asImageBitmap(),
+                contentDescription = null,
+                contentScale = contentScale,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
         if (finalPath != null) {
             AsyncImage(
                 model = buildCoverImageRequest(
@@ -274,8 +310,13 @@ fun BookCoverImage(
                     onLoadFinish?.invoke()
                 },
                 onError = {
-                    isOnlineCoverLoaded = false
-                    onlineCoverLoadFailed = true
+                    if (previewBitmap != null) {
+                        isOnlineCoverLoaded = true
+                        onlineCoverLoadFailed = false
+                    } else {
+                        isOnlineCoverLoaded = false
+                        onlineCoverLoadFailed = true
+                    }
                     // A custom cover might already be painted as the loading placeholder.
                     loadedDefaultImage?.let { onImageLoaded?.invoke(it) }
                     onError?.invoke()
@@ -357,12 +398,20 @@ fun CoilBookCover(
     }
 
     val hasCustomDefault = !randomPath.isNullOrBlank()
+    val previewBitmap = rememberCoverPreviewBitmap(finalPath, bookUrl)
+    val hasPreview = previewBitmap != null
     var isOnlineCoverLoaded by remember(finalPath) { mutableStateOf(false) }
     var onlineCoverLoadFailed by remember(finalPath) { mutableStateOf(false) }
 
     LaunchedEffect(finalPath) {
         if (finalPath == null) {
             isOnlineCoverLoaded = false
+            onlineCoverLoadFailed = false
+        }
+    }
+    LaunchedEffect(hasPreview) {
+        if (hasPreview) {
+            isOnlineCoverLoaded = true
             onlineCoverLoadFailed = false
         }
     }
@@ -431,7 +480,7 @@ fun CoilBookCover(
                 }
             )
             .background(
-                if (!hasCustomDefault && !isOnlineCoverLoaded && showLoadingPlaceholder) {
+                if (!hasCustomDefault && !isOnlineCoverLoaded && !hasPreview && showLoadingPlaceholder) {
                     LegadoTheme.colorScheme.surfaceContainerLow
                 } else Color.Transparent,
                 shape
@@ -458,8 +507,10 @@ fun CoilBookCover(
                 onLoadFinish?.invoke()
             },
             onError = {
-                isOnlineCoverLoaded = false
-                onlineCoverLoadFailed = true
+                if (!hasPreview) {
+                    isOnlineCoverLoaded = false
+                    onlineCoverLoadFailed = true
+                }
                 onError?.invoke()
                 onLoadFinish?.invoke()
             },
@@ -470,9 +521,12 @@ fun CoilBookCover(
         )
 
         val showDefaultText =
-            finalPath == null ||
-            onlineCoverLoadFailed ||
-            (sharedCoverKey == null && showLoadingPlaceholder && !isOnlineCoverLoaded)
+            !hasPreview &&
+            (
+                finalPath == null ||
+                    onlineCoverLoadFailed ||
+                    (sharedCoverKey == null && showLoadingPlaceholder && !isOnlineCoverLoaded)
+            )
         if (showDefaultText && (builtInFallback == null || hasCustomDefault)) {
             // 占位文字（默认封面上的书名/作者）也一起模糊：
             // 它露的是真实字符串，锁定态不能比正常态更清晰
