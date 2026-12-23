@@ -13,6 +13,7 @@ import io.legado.app.constant.BookType
 import io.legado.app.constant.PageAnim
 import io.legado.app.data.appDb
 import io.legado.app.help.book.BookHelp
+import io.legado.app.help.coil.CoverFileCache
 import io.legado.app.help.book.ContentProcessor
 import io.legado.app.help.book.applyTagGroupRulesForBook
 import io.legado.app.help.book.getFolderNameNoCache
@@ -471,6 +472,7 @@ data class Book(
         }
         appDb.bookChapterDao.delByBook(bookUrl)
         appDb.bookDao.delete(this)
+        CoverFileCache.evictByBookUrl(bookUrl)
     }
 
     /** 书单导入先上架的占位书，后续由后台匹配结果替换。 */

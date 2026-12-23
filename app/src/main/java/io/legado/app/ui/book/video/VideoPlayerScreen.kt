@@ -97,6 +97,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.ui.PlayerView
 import io.legado.app.R
+import io.legado.app.help.coil.CoverFileCache
 import io.legado.app.constant.BookType
 import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.RssArticle
@@ -858,7 +859,7 @@ private fun VideoBottomPanel(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            BookHeader(state)
+            BookHeader(state, fallbackBookUrl = bookUrl.orEmpty())
             Spacer(Modifier.height(16.dp))
             AppText(
                 text = stringResource(R.string.book_intro),
@@ -912,14 +913,21 @@ private fun VideoBottomPanel(
 
 /** 封面 + 书名 + 作者/书源 + 当前章节，与封面垂直居中。 */
 @Composable
-private fun BookHeader(state: VideoPlayerUiState) {
+private fun BookHeader(state: VideoPlayerUiState, fallbackBookUrl: String = "") {
+    val effectiveBookUrl = state.bookUrl.ifBlank { fallbackBookUrl }
+    val localCoverPath = remember(state.coverUrl, effectiveBookUrl) {
+        CoverFileCache.localCoverPath(state.coverUrl.ifBlank { null }, effectiveBookUrl)
+    }
+    val displayCoverPath = localCoverPath ?: state.coverUrl
     Row(verticalAlignment = Alignment.CenterVertically) {
-        if (state.coverUrl.isNotBlank()) {
+        if (displayCoverPath.isNotBlank()) {
             CoilBookCover(
                 name = state.bookName,
                 author = state.author,
-                path = state.coverUrl,
-                bookUrl = state.bookUrl,
+                path = displayCoverPath,
+                bookUrl = effectiveBookUrl,
+                preferCache = localCoverPath != null,
+                showLoadingPlaceholder = localCoverPath == null,
                 modifier = Modifier.width(88.dp),
             )
             Spacer(Modifier.width(14.dp))

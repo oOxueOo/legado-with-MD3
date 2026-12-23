@@ -50,6 +50,7 @@ import io.legado.app.ui.book.changesource.ChangeBookSourceEffect
 import io.legado.app.ui.book.changesource.ChangeSourceMigrationOptionsSheet
 import io.legado.app.ui.book.search.ScopeSelectSheet
 import io.legado.app.ui.main.MainActivity
+import io.legado.app.ui.main.MainRouteBookSourceEdit
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.widget.components.AppTextField
 import io.legado.app.ui.widget.components.EmptyMessage
@@ -410,12 +411,19 @@ fun ChangeSourceSheet(
                                     if (onEditSource != null) {
                                         onEditSource(item.origin)
                                     } else {
-                                        editSourceResult.launch(
-                                            MainActivity.createBookSourceEditIntent(
-                                                context,
-                                                item.origin
+                                        val host = context as? MainActivity
+                                        if (host != null) {
+                                            host.openHostRoute(
+                                                MainRouteBookSourceEdit(item.origin)
                                             )
-                                        )
+                                        } else {
+                                            editSourceResult.launch(
+                                                MainActivity.createBookSourceEditIntent(
+                                                    context,
+                                                    item.origin
+                                                )
+                                            )
+                                        }
                                     }
                                 }
                             )

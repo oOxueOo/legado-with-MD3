@@ -43,6 +43,7 @@ data class PlayerMorphAppearance(
     val coverPath: String?,
     val sourceOrigin: String?,
     val bgMode: Int,
+    val bookUrl: String? = null,
 )
 
 /**

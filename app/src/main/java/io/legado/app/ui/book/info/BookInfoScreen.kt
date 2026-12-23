@@ -130,6 +130,7 @@ import io.legado.app.ui.association.OnLineImportActivity
 import io.legado.app.ui.main.BookInfoEnterMillis
 import io.legado.app.ui.main.homepage.modules.BannerModule
 import io.legado.app.ui.theme.ComposeEngine
+import io.legado.app.help.coil.CoverFileCache
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.theme.LocalAppUiConfiguration
 import io.legado.app.ui.theme.LocalHazeState
@@ -1393,11 +1394,17 @@ private fun BookInfoHeader(
     val coverDescription = stringResource(R.string.a11y_book_cover_actions, book.name)
     val hiddenDescription = stringResource(R.string.private_hidden_label)
     val coverPath = if (usesDefaultCover) null else book.coverPath
+    // 首帧直接使用本地持久封面文件，避免重启后先画默认占位再刷新真实封面。
+    val localCoverPath = remember(book.bookUrl, coverPath) {
+        coverPath?.let { CoverFileCache.localCoverPath(it, book.bookUrl) }
+    }
+    val displayCoverPath = localCoverPath ?: coverPath
     // 详情页顶部封面无视全局“限制封面比例”开关，始终在固定展示区内按真实比例 contain 居中。
-    // 初始值优先取该封面已加载过的比例缓存，重进详情页不必先回弹默认比例再等图重载
-    val coverAspectRatioState = remember(book.bookUrl, coverPath) {
+    // 初始值优先取该封面已加载过的比例缓存（含重启后仍保留的本地记录）。
+    val coverAspectRatioState = remember(book.bookUrl, coverPath, displayCoverPath) {
         mutableFloatStateOf(
-            cachedCoverAspectRatio(coverPath) ?: BOOK_INFO_COVER_DEFAULT_ASPECT_RATIO
+            cachedCoverAspectRatio(displayCoverPath, book.bookUrl)
+                ?: BOOK_INFO_COVER_DEFAULT_ASPECT_RATIO
         )
     }
     // 比例合法性已在 BookCoverImage 上报前校验，这里直接写入
@@ -1478,15 +1485,15 @@ private fun BookInfoHeader(
                         CoilBookCover(
                             name = book.name,
                             author = book.author,
-                            path = coverPath,
+                            path = displayCoverPath,
                             sourceOrigin = if (usesDefaultCover) null else book.origin,
-                            // 传 bookUrl 供别名缓存键。详情页故意不设 preferCache：
-                            // 在线时仍走完整链路拉新链接并刷新别名，保证封面换图后书架也能更新；
-                            // 精确命中时同样不跑脚本。
+                            // 本地已有当前封面的缓存文件时直接展示本地文件（首帧即真实封面）；
+                            // 没有本地文件时仍走在线链路，详情刷新换封面后能正常拉新图并更新缓存。
                             bookUrl = book.bookUrl,
+                            preferCache = localCoverPath != null,
                             onError = onNetworkCoverLoadError,
                             modifier = Modifier.fillMaxSize(),
-                            showLoadingPlaceholder = sharedCoverKey == null,
+                            showLoadingPlaceholder = sharedCoverKey == null && localCoverPath == null,
                             sharedTransitionScope = sharedTransitionScope,
                             animatedVisibilityScope = animatedVisibilityScope,
                             sharedCoverKey = sharedCoverKey,

@@ -5,6 +5,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -14,6 +15,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import io.legado.app.help.coil.CoverFileCache
 import io.legado.app.ui.book.readaloud.morph.LocalReadAloudMorph
 import io.legado.app.ui.widget.components.image.cover.BookCoverImage
 import kotlinx.coroutines.flow.filterNotNull
@@ -44,14 +46,17 @@ fun PlayerMorphCover(
 ) {
     val morph = LocalReadAloudMorph.current
     val radiusPx = with(LocalDensity.current) { 8.dp.toPx() }
+    val localCoverPath = remember(appearance.coverPath, appearance.bookUrl) {
+        CoverFileCache.localCoverPath(appearance.coverPath, appearance.bookUrl)
+    }
     BookCoverImage(
         name = appearance.bookName,
         author = appearance.author,
-        path = appearance.coverPath,
+        path = localCoverPath ?: appearance.coverPath,
         sourceOrigin = appearance.sourceOrigin,
-        bookUrl = null,
+        bookUrl = appearance.bookUrl,
         preferCache = true,
-        showLoadingPlaceholder = morph == null,
+        showLoadingPlaceholder = morph == null && localCoverPath == null,
         contentScale = contentScale,
         onImageAspectRatio = onImageAspectRatio,
         modifier = modifier

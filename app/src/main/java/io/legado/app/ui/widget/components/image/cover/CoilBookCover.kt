@@ -62,6 +62,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import io.legado.app.R
 import io.legado.app.core.ui.morph.BookCoverMorphAnchors
+import io.legado.app.help.coil.CoverFileCache
 import io.legado.app.help.coil.DefaultCoverPath
 import io.legado.app.help.coil.isDefaultCoverPath
 import io.legado.app.ui.theme.LegadoTheme
@@ -86,13 +87,18 @@ private val sharedCoverRadiusCache = mutableStateMapOf<String, Dp>()
 private val coverAspectRatioCache = ConcurrentHashMap<String, Float>()
 
 /** 已记忆的封面宽高比；无真实封面地址（null/默认占位）时恒为 null，回落 5:7。 */
-internal fun cachedCoverAspectRatio(path: String?): Float? = path?.let { coverAspectRatioCache[it] }
+internal fun cachedCoverAspectRatio(path: String?, bookUrl: String? = null): Float? {
+    if (isDefaultCoverPath(path)) return null
+    return path?.let { coverAspectRatioCache[it] }
+        ?: CoverFileCache.readAspectRatio(path, bookUrl)
+}
 
-private fun cacheCoverAspectRatio(path: String, aspectRatio: Float) {
+private fun cacheCoverAspectRatio(path: String, aspectRatio: Float, bookUrl: String? = null) {
     coverAspectRatioCache[path] = aspectRatio
     if (coverAspectRatioCache.size > CoverAspectRatioCacheMaxSize) {
         coverAspectRatioCache.keys.firstOrNull { it != path }?.let(coverAspectRatioCache::remove)
     }
+    CoverFileCache.saveAspectRatio(bookUrl, path, aspectRatio)
 }
 
 /**
@@ -257,7 +263,7 @@ fun BookCoverImage(
                         // 只有真实封面按原图比例上报；默认封面/加载中/失败一律回落
                         // 调用方的 5:7。若默认封面也上报，它与真实封面并发加载时
                         // 后完成的一方会覆盖先到的正确比例。
-                        finalPath?.let { cacheCoverAspectRatio(it, aspectRatio) }
+                        finalPath?.let { cacheCoverAspectRatio(it, aspectRatio, bookUrl) }
                         onImageAspectRatio?.invoke(aspectRatio)
                     }
                     isOnlineCoverLoaded = true
@@ -425,7 +431,7 @@ fun CoilBookCover(
                 }
             )
             .background(
-                if (!hasCustomDefault && !isOnlineCoverLoaded) {
+                if (!hasCustomDefault && !isOnlineCoverLoaded && showLoadingPlaceholder) {
                     LegadoTheme.colorScheme.surfaceContainerLow
                 } else Color.Transparent,
                 shape

@@ -51,6 +51,7 @@ import io.legado.app.domain.usecase.ResolveBookshelfConflictUseCase
 import io.legado.app.exception.NoBooksDirException
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.book.BookHelp
+import io.legado.app.help.coil.CoverFileCache
 import io.legado.app.help.book.addType
 import io.legado.app.help.book.getDisplayTagList
 import io.legado.app.help.book.getExportFileName
@@ -1165,6 +1166,10 @@ class BookInfoViewModel(
                         dbBook.updateTo(loadedBook)
                         inBookshelf = true
                     }
+                    val previousCover = currentBook?.getDisplayCover()
+                    if (previousCover != loadedBook.getDisplayCover()) {
+                        CoverFileCache.evictByBookUrl(loadedBook.bookUrl)
+                    }
                     currentBook = loadedBook
                     if (inBookshelf) {
                         bookRepository.savePreservingReadingProgress(loadedBook)
@@ -1268,6 +1273,7 @@ class BookInfoViewModel(
             if (book.coverUrl.isNullOrBlank() && book.customCoverUrl.isNullOrBlank()) {
                 val coverUrl = BookCover.searchCover(book)
                 if (!coverUrl.isNullOrBlank()) {
+                    CoverFileCache.evictByBookUrl(book.bookUrl)
                     book.customCoverUrl = coverUrl
                     if (inBookshelf) {
                         saveBook(book)
@@ -1473,6 +1479,7 @@ class BookInfoViewModel(
 
     private fun updateCover(coverUrl: String) {
         currentBook?.let { book ->
+            CoverFileCache.evictByBookUrl(book.bookUrl)
             book.customCoverUrl = coverUrl
             currentBook = book
             syncUiState()

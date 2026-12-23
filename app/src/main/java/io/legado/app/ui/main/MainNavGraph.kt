@@ -1084,6 +1084,21 @@ fun MainActivity.mainEntryProvider(
                 onOpenSourceEdit = { sourceUrl ->
                     onNavigateToRoute(MainRouteBookSourceEdit(sourceUrl))
                 },
+                onOpenSourceLogin = {
+                    onNavigateToRoute(MainRouteSourceLogin(SourceLoginType.ReadingBook))
+                },
+                onOpenWebView = { title, url, sourceOrigin, sourceName, sourceType, html ->
+                    onNavigateToRoute(
+                        MainRouteWebView(
+                            title = title,
+                            url = url,
+                            sourceOrigin = sourceOrigin,
+                            sourceName = sourceName,
+                            sourceType = sourceType,
+                            html = html,
+                        )
+                    )
+                },
                 // 阅读页里的「气泡管理」：push 设置子页，返回回到阅读界面（不要用 startActivity）
                 onOpenBubbleManage = {
                     onNavigateToRoute(MainRouteSettingsBubble)
@@ -1324,6 +1339,15 @@ fun MainActivity.mainEntryProvider(
             this@mainEntryProvider.AudioPlayDestinationContent(
                 route = route,
                 onExit = { onNavigateBack() },
+                isTop = backStack.lastOrNull() == route,
+                onOpenSourceLogin = { sourceUrl ->
+                    onNavigateToRoute(
+                        MainRouteSourceLogin(SourceLoginType.BookSource, sourceUrl)
+                    )
+                },
+                onOpenSourceEdit = { sourceUrl ->
+                    onNavigateToRoute(MainRouteBookSourceEdit(sourceUrl))
+                },
             )
         } else {
             LaunchedEffect(route) {
@@ -2088,6 +2112,9 @@ fun MainActivity.mainEntryProvider(
 internal fun MainActivity.AudioPlayDestinationContent(
     route: MainRouteAudioPlay,
     onExit: () -> Unit,
+    isTop: Boolean = true,
+    onOpenSourceLogin: (String) -> Unit = {},
+    onOpenSourceEdit: (String) -> Unit = {},
 ) {
     val bookUrl = route.bookUrl.orEmpty()
     val inBookshelf = route.inBookshelf
@@ -2096,14 +2123,12 @@ internal fun MainActivity.AudioPlayDestinationContent(
     )
     val uiState by audioPlayViewModel.uiState.collectAsStateWithLifecycle()
     var showAudioChangeSource by remember { mutableStateOf(false) }
-    val sourceEditResult = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) {
-        if (it.resultCode == Activity.RESULT_OK) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    ConsumeBookPageResult(route, isTop, navRouteTracker) { result ->
+        if (result is BookPageResult.SourceEdited) {
             audioPlayViewModel.onIntent(AudioPlayIntent.SourceEdited)
         }
     }
-    val lifecycleOwner = LocalLifecycleOwner.current
 
     fun copyAudioPlayUrl() {
         AudioPlay.book?.let {
@@ -2163,21 +2188,10 @@ internal fun MainActivity.AudioPlayDestinationContent(
                 when (effect) {
                     is AudioPlayEffect.OpenChangeSource -> showAudioChangeSource = true
 
-                    is AudioPlayEffect.OpenLogin -> this@AudioPlayDestinationContent.startActivity(
-                        MainActivity.createSourceLoginIntent(
-                            this@AudioPlayDestinationContent,
-                            SourceLoginType.BookSource,
-                            effect.sourceUrl
-                        )
-                    )
+                    is AudioPlayEffect.OpenLogin -> onOpenSourceLogin(effect.sourceUrl)
 
                     AudioPlayEffect.CopyPlayUrl -> copyAudioPlayUrl()
-                    is AudioPlayEffect.OpenEditSource -> sourceEditResult.launch(
-                        MainActivity.createBookSourceEditIntent(
-                            this@AudioPlayDestinationContent,
-                            effect.sourceUrl
-                        )
-                    )
+                    is AudioPlayEffect.OpenEditSource -> onOpenSourceEdit(effect.sourceUrl)
 
                     is AudioPlayEffect.ShowToast -> toastOnUi(effect.message)
                     is AudioPlayEffect.OpenBookReader -> {
@@ -2199,6 +2213,7 @@ internal fun MainActivity.AudioPlayDestinationContent(
         state = uiState,
         onIntent = audioPlayViewModel::onIntent,
         onBack = ::finishAudioPlay,
+        fallbackBookUrl = bookUrl,
     )
     val audioBook = AudioPlay.book
     if (showAudioChangeSource && audioBook != null) {
@@ -2212,6 +2227,7 @@ internal fun MainActivity.AudioPlayDestinationContent(
             onAddAsNew = { book, toc ->
                 audioPlayViewModel.addToBookshelf(book, toc)
             },
+            onEditSource = onOpenSourceEdit,
         )
     }
 }
@@ -2356,6 +2372,7 @@ internal fun MainActivity.AudioPlayerMorphOverlay(
         appearance = PlayerMorphAppearance(
             uiState.bookName, uiState.author, uiState.coverPath,
             uiState.sourceOrigin, uiState.bgMode,
+            bookUrl = uiState.bookUrl.ifBlank { bookUrl },
         ),
         playerTheme = rememberPlayerThemeOverride(
             uiState.bookName,
@@ -2376,6 +2393,7 @@ internal fun MainActivity.AudioPlayerMorphOverlay(
             state = uiState,
             onIntent = audioPlayViewModel::onIntent,
             onBack = onCollapse,
+            fallbackBookUrl = bookUrl.orEmpty(),
         )
     }
     val audioBook = AudioPlay.book

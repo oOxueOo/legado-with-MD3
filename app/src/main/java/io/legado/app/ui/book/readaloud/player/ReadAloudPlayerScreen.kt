@@ -85,6 +85,7 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
 import io.legado.app.R
+import io.legado.app.help.coil.CoverFileCache
 import io.legado.app.constant.ReadAloudBgMode
 import io.legado.app.core.ui.player.PlayerMorphAppearance
 import io.legado.app.core.ui.player.PlayerMorphCover
@@ -395,6 +396,7 @@ fun ReadAloudPlayerScreenContent(
                 path = state.coverPath,
                 sourceOrigin = state.sourceOrigin,
                 bgMode = state.bgMode,
+                bookUrl = state.bookUrl,
             )
             HorizontalPager(
                 state = horizontalPagerState,
@@ -477,10 +479,12 @@ private fun CoverPage(
     contentPadding: PaddingValues,
     onIntent: (ReadAloudPlayerIntent) -> Unit,
 ) {
-    val coverPath = state.coverPath
-    var aspectRatio by remember(coverPath) {
+    val coverPath = remember(state.coverPath, state.bookUrl) {
+        CoverFileCache.localCoverPath(state.coverPath, state.bookUrl) ?: state.coverPath
+    }
+    var aspectRatio by remember(coverPath, state.bookUrl) {
         mutableFloatStateOf(
-            cachedCoverAspectRatio(coverPath)?.takeIf { it.isFinite() && it > 0f } ?: (3f / 4f)
+            cachedCoverAspectRatio(coverPath, state.bookUrl)?.takeIf { it.isFinite() && it > 0f } ?: (3f / 4f)
         )
     }
     Column(
@@ -509,7 +513,8 @@ private fun CoverPage(
             ) {
                 PlayerMorphCover(
                     appearance = PlayerMorphAppearance(
-                        state.bookName, state.author, state.coverPath, state.sourceOrigin, state.bgMode,
+                        state.bookName, state.author, coverPath, state.sourceOrigin, state.bgMode,
+                        bookUrl = state.bookUrl,
                     ),
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Fit,

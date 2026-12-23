@@ -159,6 +159,11 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
         val resetToHome: Boolean,
     )
 
+    /** 在当前 Activity 的 Nav3 栈内推入页面，避免再起一个带启动页的 MainActivity 壳。 */
+    fun openHostRoute(route: NavKey) {
+        routeEvents.tryEmit(RouteEvent(route = route, resetToHome = false))
+    }
+
     /** 当前激活的有声书播放器 ViewModel（由有声书路由在生命周期内设置/清理） */
     internal var activeAudioPlayViewModel: AudioPlayViewModel? = null
 
@@ -220,9 +225,10 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
             sourceVerificationEnable: Boolean = false,
             refetchAfterSuccess: Boolean = true,
             html: String? = null,
+            hostClass: Class<out Activity>? = null,
         ): Intent = MainIntent.createWebViewIntent(
             context, title, url, sourceOrigin, sourceName, sourceType,
-            sourceVerificationEnable, refetchAfterSuccess, html,
+            sourceVerificationEnable, refetchAfterSuccess, html, hostClass,
         )
 
         fun createBookSourceManageIntent(context: Context, importSource: String? = null) =

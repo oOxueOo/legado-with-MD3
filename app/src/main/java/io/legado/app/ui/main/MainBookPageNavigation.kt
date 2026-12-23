@@ -24,7 +24,7 @@ internal fun MainActivity.closeBookPage(
     if (popped && resolvedResult != null &&
         (
                 parent is MainRouteReadBook || parent is MainRouteReadManga ||
-                        parent is MainRouteBookInfo ||
+                        parent is MainRouteBookInfo || parent is MainRouteAudioPlay ||
                         // 目录页也会从子页拿结果：TXT 规则列表的选择模式把选中的规则回传给它。
                         parent is MainRouteToc
                 )

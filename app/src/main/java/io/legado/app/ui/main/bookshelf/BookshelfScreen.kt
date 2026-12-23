@@ -63,7 +63,6 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items as staggeredItems
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
@@ -1137,15 +1136,8 @@ fun BookshelfScreen(
                                 ),
                             // 三组页面都很重，相邻页预组合，避免滑入第一帧才测量/取图造成掉帧。
                             beyondViewportPageCount = 1,
-                            // 关闭边界越界拉伸，滑动到首尾页不再回弹；保留点击/滑动切换与短吸附。
+                            // 关闭边界越界拉伸，滑动到首尾页不再回弹；松手吸附交回 Pager 默认 spring。
                             overscrollEffect = null,
-                            flingBehavior = PagerDefaults.flingBehavior(
-                                state = pagerState,
-                                snapAnimationSpec = tween(
-                                    durationMillis = 260,
-                                    easing = FastOutSlowInEasing,
-                                ),
-                            ),
                             key = { if (it < uiState.groups.size) uiState.groups[it].groupId else it }
                         ) { pageIndex ->
                             val group = uiState.groups.getOrNull(pageIndex)

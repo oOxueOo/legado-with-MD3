@@ -18,7 +18,11 @@ object LifecycleHelp : Application.ActivityLifecycleCallbacks {
     private const val TAG = "LifecycleHelp"
 
     private val startedActivities = mutableSetOf<Activity>()
+    private var resumedActivity: WeakReference<Activity>? = null
     private val _appVisible = MutableStateFlow(false)
+
+    /** 当前处于 resumed 的前台 Activity；用于把后台验证/登录路由投回当前宿主栈。 */
+    fun currentResumedActivity(): Activity? = resumedActivity?.get()
 
     /** 至少一个应用 Activity 可见时不显示应用外朗读窗口。 */
     val appVisible = _appVisible.asStateFlow()
@@ -66,10 +70,14 @@ object LifecycleHelp : Application.ActivityLifecycleCallbacks {
     }
 
     override fun onActivityPaused(activity: Activity) {
+        if (resumedActivity?.get() === activity) {
+            resumedActivity = null
+        }
         LogUtils.d(TAG, "${activity::class.simpleName} onPause")
     }
 
     override fun onActivityResumed(activity: Activity) {
+        resumedActivity = WeakReference(activity)
         LogUtils.d(TAG, "${activity::class.simpleName} onResume")
     }
 

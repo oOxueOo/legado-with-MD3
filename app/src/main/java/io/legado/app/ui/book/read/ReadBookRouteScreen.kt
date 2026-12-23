@@ -95,8 +95,6 @@ import io.legado.app.ui.book.read.sheet.ReaderBookSheetRoute
 import io.legado.app.ui.book.read.sheet.ReaderBookSourceActions
 import io.legado.app.ui.book.read.sheet.TextSelectMenuConfigSheet
 import io.legado.app.ui.book.searchContent.SearchContentResult
-import io.legado.app.ui.login.SourceLoginType
-import io.legado.app.ui.main.MainActivity
 import io.legado.app.ui.replace.ReplaceEditRoute
 import io.legado.app.ui.theme.ComposeEngine
 import io.legado.app.ui.theme.LegadoTheme
@@ -176,6 +174,15 @@ fun ReadBookRouteScreen(
     onOpenTtsEnginesAndVoices: () -> Unit = {},
     onOpenTtsCache: () -> Unit = {},
     onOpenSourceEdit: (sourceUrl: String) -> Unit,
+    onOpenSourceLogin: () -> Unit = {},
+    onOpenWebView: (
+        title: String,
+        url: String,
+        sourceOrigin: String?,
+        sourceName: String?,
+        sourceType: Int?,
+        html: String?,
+    ) -> Unit = { _, _, _, _, _, _ -> },
     onNavigateBack: () -> Boolean = { true },
     /** 打开气泡管理页：由导航宿主 push，返回时回到阅读界面。 */
     onOpenBubbleManage: () -> Unit = {},
@@ -394,19 +401,16 @@ fun ReadBookRouteScreen(
                                 currentOpenBookInfo(effect.name, effect.author, effect.bookUrl)
                             }
                             is ReadBookEffect.ShowLogin -> {
-                                context.startActivity(
-                                    MainActivity.createSourceLoginIntent(
-                                        context,
-                                        SourceLoginType.ReadingBook
-                                    )
-                                )
+                                onOpenSourceLogin()
                             }
                             is ReadBookEffect.OpenWebView -> {
-                                context.startActivity(
-                                    MainActivity.createWebViewIntent(
-                                        context, effect.title, effect.url, effect.sourceOrigin,
-                                        effect.sourceName, effect.sourceType, html = effect.html,
-                                    )
+                                onOpenWebView(
+                                    effect.title,
+                                    effect.url,
+                                    effect.sourceOrigin,
+                                    effect.sourceName,
+                                    effect.sourceType,
+                                    effect.html,
                                 )
                             }
                             is ReadBookEffect.RunSourceCustomButton -> {

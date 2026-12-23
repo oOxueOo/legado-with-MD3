@@ -87,6 +87,7 @@ import io.legado.app.domain.model.PlaybackTimer
 import io.legado.app.model.AudioPlay
 import io.legado.app.ui.book.readaloud.morph.LocalReadAloudMorph
 import io.legado.app.ui.theme.LegadoTheme
+import io.legado.app.help.coil.CoverFileCache
 import io.legado.app.ui.theme.hazeStyle.HazeLegado
 import io.legado.app.ui.widget.components.AppScaffold
 import io.legado.app.ui.widget.components.button.series.MediumPlainButton
@@ -122,7 +123,12 @@ fun AudioPlayScreenContent(
     onIntent: (AudioPlayIntent) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    fallbackBookUrl: String = "",
 ) {
+    val effectiveBookUrl = state.bookUrl.ifBlank { fallbackBookUrl }
+    val displayCoverPath = remember(state.coverPath, effectiveBookUrl) {
+        CoverFileCache.localCoverPath(state.coverPath, effectiveBookUrl) ?: state.coverPath
+    }
     val horizontalPagerState = rememberPagerState(
         initialPage = 1,
         pageCount = { if (state.lyricLines.isEmpty()) 2 else 3 },
@@ -463,9 +469,10 @@ fun AudioPlayScreenContent(
             PlayerBackground(
                 name = state.bookName,
                 author = state.author,
-                path = state.coverPath,
+                path = displayCoverPath,
                 sourceOrigin = state.sourceOrigin,
                 bgMode = state.bgMode,
+                bookUrl = effectiveBookUrl,
             )
             HorizontalPager(
                 state = horizontalPagerState,
@@ -492,7 +499,7 @@ fun AudioPlayScreenContent(
                         )
                     }
 
-                    1 -> AudioCoverPage(state, pageContentPadding)
+                    1 -> AudioCoverPage(state, pageContentPadding, displayCoverPath, effectiveBookUrl)
                     else -> AudioLyricPage(
                         state = state,
                         contentPadding = pageContentPadding,
@@ -837,11 +844,13 @@ private val AUDIO_TIMER_PRESETS = listOf(0, 15, 30, 45, 60, 90, 120, 180)
 private fun AudioCoverPage(
     state: AudioPlayUiState,
     contentPadding: PaddingValues,
+    displayCoverPath: String?,
+    bookUrl: String,
 ) {
-    val coverPath = state.coverPath
-    var aspectRatio by remember(coverPath) {
+    val coverPath = displayCoverPath
+    var aspectRatio by remember(coverPath, bookUrl) {
         mutableFloatStateOf(
-            cachedCoverAspectRatio(coverPath)?.takeIf { it.isFinite() && it > 0f } ?: (3f / 4f)
+            cachedCoverAspectRatio(coverPath, bookUrl)?.takeIf { it.isFinite() && it > 0f } ?: (3f / 4f)
         )
     }
     Column(
@@ -867,7 +876,8 @@ private fun AudioCoverPage(
             ) {
                 PlayerMorphCover(
                     appearance = PlayerMorphAppearance(
-                        state.bookName, state.author, state.coverPath, state.sourceOrigin, state.bgMode,
+                        state.bookName, state.author, coverPath, state.sourceOrigin, state.bgMode,
+                        bookUrl = bookUrl,
                     ),
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Fit,

@@ -1,5 +1,6 @@
 package io.legado.app.help.coil
 
+import android.content.Context
 import io.legado.app.utils.MD5Utils
 import splitties.init.appCtx
 import java.io.File
@@ -39,6 +40,14 @@ object CoverFileCache {
 
     @Volatile
     private var lastTrimTime = 0L
+
+    private val metaPrefs by lazy {
+        appCtx.getSharedPreferences("cover_cache_meta", Context.MODE_PRIVATE)
+    }
+
+    private fun coverUrlKey(bookUrl: String) = "url_" + MD5Utils.md5Encode(bookUrl)
+    private fun ratioForBookKey(bookUrl: String) = "ratio_book_" + MD5Utils.md5Encode(bookUrl)
+    private fun ratioForPathKey(path: String) = "ratio_path_" + MD5Utils.md5Encode(path)
 
     fun fileFor(keyUrl: String): File =
         File(cacheDir, MD5Utils.md5Encode(keyUrl) + ".img")
@@ -85,6 +94,81 @@ object CoverFileCache {
         }
     }
 
+    /** 最近一次写入该书的原始封面地址；用于判断别名是否仍对应当前封面。 */
+    fun readCachedUrl(bookUrl: String): String? = try {
+        metaPrefs.getString(coverUrlKey(bookUrl), null)
+    } catch (e: Exception) {
+        null
+    }
+
+    /**
+     * 首帧本地封面：优先精确键（当前封面地址），其次仅当缓存的原始地址与当前地址一致时
+     * 才使用别名，避免换封面后仍一直显示旧图。path 为空（播放页路由只有 bookUrl）时直接读别名。
+     */
+    fun localCoverPath(path: String?, bookUrl: String?): String? {
+        val key = path?.takeIf { !isDefaultCoverPath(it) }
+        if (key != null) {
+            read(key)?.let { return it.absolutePath }
+        }
+        val url = bookUrl?.takeIf { it.isNotBlank() } ?: return null
+        if (key != null && readCachedUrl(url) != key) return null
+        return readByBookUrl(url)?.absolutePath
+    }
+
+    fun saveAspectRatio(bookUrl: String?, path: String?, ratio: Float) {
+        if (!ratio.isFinite() || ratio <= 0f) return
+        try {
+            val edit = metaPrefs.edit()
+            if (!path.isNullOrBlank()) edit.putFloat(ratioForPathKey(path), ratio)
+            if (!bookUrl.isNullOrBlank()) edit.putFloat(ratioForBookKey(bookUrl), ratio)
+            edit.apply()
+        } catch (e: Exception) {
+            // 比例持久化失败不影响展示
+        }
+    }
+
+    fun readAspectRatio(path: String?, bookUrl: String?): Float? {
+        try {
+            if (!path.isNullOrBlank()) {
+                val byPath = metaPrefs.getFloat(ratioForPathKey(path), 0f)
+                if (byPath.isFinite() && byPath > 0f) return byPath
+            }
+            if (!bookUrl.isNullOrBlank()) {
+                val byBook = metaPrefs.getFloat(ratioForBookKey(bookUrl), 0f)
+                if (byBook.isFinite() && byBook > 0f) return byBook
+            }
+        } catch (e: Exception) {
+            // ignore corrupt prefs
+        }
+        return null
+    }
+
+    /** 删除书籍 / 移出书架 / 换源 / 换封面时清理这本书的本地封面与比例记录。 */
+    fun evictByBookUrl(bookUrl: String?) {
+        if (bookUrl.isNullOrBlank()) return
+        try {
+            val lnk = aliasFileFor(bookUrl)
+            val targetName = if (lnk.exists()) lnk.readText().trim() else ""
+            lnk.delete()
+            if (targetName.isNotEmpty()) {
+                val target = File(cacheDir, targetName)
+                val targetPath = target.absolutePath
+                target.delete()
+                metaPrefs.edit()
+                    .remove(ratioForPathKey(targetPath))
+                    .apply()
+            }
+            val cachedUrl = metaPrefs.getString(coverUrlKey(bookUrl), null)
+            val edit = metaPrefs.edit()
+                .remove(coverUrlKey(bookUrl))
+                .remove(ratioForBookKey(bookUrl))
+            if (!cachedUrl.isNullOrBlank()) edit.remove(ratioForPathKey(cachedUrl))
+            edit.apply()
+        } catch (e: Exception) {
+            // 清理失败下次重试
+        }
+    }
+
     /** 原子写入：先写 tmp 再 rename，避免滚动并发读到半截文件；bookUrl 非空时同步更新别名 */
     fun write(keyUrl: String, bytes: ByteArray, bookUrl: String? = null) {
         if (bytes.isEmpty() || bytes.size.toLong() > MAX_CACHE_FILE_BYTES) return
@@ -102,6 +186,7 @@ object CoverFileCache {
         if (bookUrl != null) {
             try {
                 aliasFileFor(bookUrl).writeText(file.name)
+                metaPrefs.edit().putString(coverUrlKey(bookUrl), keyUrl).apply()
             } catch (e: Exception) {
                 // 别名写失败不影响主缓存
             }
@@ -114,6 +199,7 @@ object CoverFileCache {
         try {
             cacheDir.deleteRecursively()
             cacheDir.mkdirs()
+            metaPrefs.edit().clear().apply()
         } catch (e: Exception) {
             // 清理失败下次重试
         }

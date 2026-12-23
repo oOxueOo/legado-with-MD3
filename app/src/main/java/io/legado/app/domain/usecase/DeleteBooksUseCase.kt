@@ -1,6 +1,7 @@
 package io.legado.app.domain.usecase
 
 import io.legado.app.domain.gateway.BookSourceCallbackGateway
+import io.legado.app.help.coil.CoverFileCache
 import io.legado.app.domain.gateway.LocalBookGateway
 import io.legado.app.domain.repository.BookDomainRepository
 
@@ -22,6 +23,7 @@ class DeleteBooksUseCase(
             bookRepository.deleteChaptersByBook(book.bookUrl)
         }
         bookRepository.deleteBooks(books.map { it.bookUrl }.toSet())
+        books.forEach { CoverFileCache.evictByBookUrl(it.bookUrl) }
         return books.map { it.bookUrl }
     }
 }

@@ -7,6 +7,7 @@ import io.legado.app.domain.gateway.OtherSettingsGateway
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.CacheManager
 import io.legado.app.help.IntentData
+import io.legado.app.help.LifecycleHelp
 import io.legado.app.ui.association.VerificationCodeActivity
 import io.legado.app.ui.main.MainActivity
 import io.legado.app.utils.isMainThread
@@ -110,10 +111,17 @@ object SourceVerificationHelp {
             return
         }
         IntentData.put(getVerificationResultKey(source), Thread.currentThread())
+        // 优先投回当前前台宿主（ReadBookActivity / AudioPlayActivity 等），
+        // 让 onNewIntent 把网页压进该 Activity 的 Nav3 栈，不再新起 MainActivity 壳先闪启动页。
+        val hostClass = LifecycleHelp.currentResumedActivity()
+            ?.takeIf { it is MainActivity }
+            ?.javaClass
+            ?: MainActivity::class.java
         appCtx.startActivity(
             MainActivity.createWebViewIntent(
                 appCtx, title, url, source.getKey(), source.getTag(), source.getSourceType(),
                 saveResult == true, refetchAfterSuccess != false, html,
+                hostClass = hostClass,
             )
         )
     }

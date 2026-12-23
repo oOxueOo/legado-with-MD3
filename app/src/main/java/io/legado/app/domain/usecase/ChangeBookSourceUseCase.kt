@@ -12,6 +12,7 @@ import io.legado.app.data.repository.ReadRecordRepository
 import io.legado.app.domain.gateway.OtherSettingsGateway
 import io.legado.app.domain.gateway.ReadSettingsGateway
 import io.legado.app.help.book.BookHelp
+import io.legado.app.help.coil.CoverFileCache
 import io.legado.app.help.book.isLocal
 import io.legado.app.model.ReadBook
 import io.legado.app.model.webBook.WebBook
@@ -115,6 +116,10 @@ class ChangeBookSourceUseCase(
             }
             // 旧书已从书架删除，它的阅读会话必须跟着改挂到新副本，否则新副本的时长会从零开始。
             readRecordRepository.reassignBookReadSessions(oldBook, newBook)
+        }
+        CoverFileCache.evictByBookUrl(oldBookUrl)
+        if (newBook.bookUrl != oldBookUrl) {
+            CoverFileCache.evictByBookUrl(newBook.bookUrl)
         }
         if (options.migrateChapters) {
             ReadBook.onChapterListUpdated(newBook, oldBookUrl)

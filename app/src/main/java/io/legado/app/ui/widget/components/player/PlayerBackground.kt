@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import coil3.size.Size
 import io.legado.app.R
 import io.legado.app.constant.ReadAloudBgMode
+import io.legado.app.help.coil.CoverFileCache
 import io.legado.app.ui.book.readaloud.morph.LocalReadAloudMorph
 import io.legado.app.ui.book.readaloud.player.rememberPlayerCoverSeedColor
 import io.legado.app.ui.theme.LegadoTheme
@@ -48,7 +49,12 @@ fun PlayerBackground(
     bgMode: Int,
     modifier: Modifier = Modifier,
     blurFadeEnabled: Boolean = true,
+    bookUrl: String? = null,
 ) {
+    val localCoverPath = remember(path, bookUrl) {
+        CoverFileCache.localCoverPath(path, bookUrl)
+    }
+    val displayCoverPath = localCoverPath ?: path
     val morph = LocalReadAloudMorph.current
     val morphSettled by remember(morph) {
         derivedStateOf {
@@ -86,7 +92,7 @@ fun PlayerBackground(
         else -> LegadoTheme.isDark
     }
     val autoSeed = if (bgMode == ReadAloudBgMode.Auto) {
-        rememberPlayerCoverSeedColor(name, author, path, sourceOrigin)
+        rememberPlayerCoverSeedColor(name, author, displayCoverPath, sourceOrigin)
     } else {
         null
     }
@@ -99,15 +105,17 @@ fun PlayerBackground(
         useDarkMask -> Color.Black.copy(alpha = PLAYER_BG_MASK_ALPHA)
         else -> Color.White.copy(alpha = PLAYER_BG_MASK_ALPHA)
     }
-    val coverCacheKey = path?.let { "$it#player-static-bg" }
+    val coverCacheKey = displayCoverPath?.let { "$it#player-static-bg" }
 
     Box(modifier.fillMaxSize()) {
         if (showSharpLayer) {
             BookCoverImage(
                 name = name,
                 author = author,
-                path = path,
+                path = displayCoverPath,
                 sourceOrigin = sourceOrigin,
+                bookUrl = bookUrl,
+                preferCache = localCoverPath != null,
                 memoryCacheKey = coverCacheKey,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
@@ -119,8 +127,10 @@ fun PlayerBackground(
             BookCoverImage(
                 name = name,
                 author = author,
-                path = path,
+                path = displayCoverPath,
                 sourceOrigin = sourceOrigin,
+                bookUrl = bookUrl,
+                preferCache = localCoverPath != null,
                 memoryCacheKey = coverCacheKey,
                 modifier = Modifier
                     .fillMaxSize()

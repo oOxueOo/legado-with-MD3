@@ -237,6 +237,7 @@ fun ReadAloudPlayerMorphHost(
         appearance = PlayerMorphAppearance(
             playerState.bookName, playerState.author, playerState.coverPath,
             playerState.sourceOrigin, playerState.bgMode,
+            bookUrl = playerState.bookUrl,
         ),
         playerTheme = rememberPlayerThemeOverride(playerState),
         morph = morph,
