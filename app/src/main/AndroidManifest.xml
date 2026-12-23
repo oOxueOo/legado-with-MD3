@@ -226,6 +226,48 @@
                 android:name="com.samsung.android.support.REMOTE_ACTION"
                 android:resource="@xml/spen_remote_actions" />
         </activity>
+        <!-- 重页面独立 Activity（复刻阅读 X 的系统窗口转场） -->
+        <activity
+            android:name=".ui.main.BookInfoActivity"
+            android:theme="@style/Theme.App.Destination"
+            android:configChanges="locale|layoutDirection|uiMode|orientation|screenSize|smallestScreenSize|screenLayout"
+            android:enableOnBackInvokedCallback="true"
+            android:windowSoftInputMode="adjustResize"
+            android:launchMode="standard"
+            android:exported="false" />
+        <activity
+            android:name=".ui.main.ReadBookActivity"
+            android:theme="@style/Theme.App.Destination"
+            android:configChanges="locale|layoutDirection|uiMode|orientation|screenSize|smallestScreenSize|screenLayout"
+            android:enableOnBackInvokedCallback="true"
+            android:windowSoftInputMode="adjustResize"
+            android:launchMode="singleTask"
+            android:exported="false" />
+        <activity
+            android:name=".ui.main.ReadMangaActivity"
+            android:theme="@style/Theme.App.Destination"
+            android:configChanges="locale|layoutDirection|uiMode|orientation|screenSize|smallestScreenSize|screenLayout"
+            android:enableOnBackInvokedCallback="true"
+            android:windowSoftInputMode="adjustResize"
+            android:launchMode="singleTask"
+            android:exported="false" />
+        <activity
+            android:name=".ui.main.AudioPlayActivity"
+            android:theme="@style/Theme.App.Destination"
+            android:configChanges="locale|layoutDirection|uiMode|orientation|screenSize|smallestScreenSize|screenLayout"
+            android:enableOnBackInvokedCallback="true"
+            android:windowSoftInputMode="adjustResize"
+            android:launchMode="singleTask"
+            android:exported="false" />
+        <activity
+            android:name=".ui.main.VideoPlayerActivity"
+            android:theme="@style/Theme.App.Destination"
+            android:configChanges="locale|layoutDirection|uiMode|orientation|screenSize|smallestScreenSize|screenLayout"
+            android:enableOnBackInvokedCallback="true"
+            android:supportsPictureInPicture="true"
+            android:windowSoftInputMode="adjustResize"
+            android:launchMode="standard"
+            android:exported="false" />
         <activity
             android:name=".ui.welcome.WelcomeActivity"
             android:configChanges="locale|layoutDirection|uiMode|screenLayout"

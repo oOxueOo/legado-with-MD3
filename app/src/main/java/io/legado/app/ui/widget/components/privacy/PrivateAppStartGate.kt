@@ -8,10 +8,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -22,19 +20,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.legado.app.R
 import io.legado.app.domain.gateway.PrivateAccessGateway
 import io.legado.app.domain.model.PrivateAccessState
 import io.legado.app.domain.model.settings.PrivateAccessSettings
+import io.legado.app.help.LifecycleHelp
 import io.legado.app.help.security.BiometricUnlockLauncher
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.widget.components.AppTextField
 import io.legado.app.ui.widget.components.alert.AppAlertDialog
 import io.legado.app.ui.widget.components.text.AppText
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import kotlin.system.exitProcess
@@ -87,32 +84,27 @@ fun PrivateAppStartGate(
     // 应用离开前台：只有"离开应用前有效"这种频率会真正回到锁定态——频率判断在 gateway 里。
     // 宽限期（秒）在这里落地：离开时只记时间，回来时超过宽限期才失效；
     // 宽限期为 0 就是"离开即失效"，不必等回来再判断。
-    val lifecycleOwner = LocalLifecycleOwner.current
+    // 必须以进程级「所有 Activity 都不再可见」为准：详情页/阅读页拆成独立 Activity 后，
+    // 页面之间切换会让旧 Activity ON_STOP，但应用并没有退到后台。
     val graceSeconds = settings.backgroundGraceSeconds
-    val leftAt = remember { mutableLongStateOf(0L) }
-    DisposableEffect(lifecycleOwner, gateway, graceSeconds) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_STOP -> {
-                    leftAt.longValue = System.currentTimeMillis()
-                    if (graceSeconds == 0) gateway.onAppBackground()
+    LaunchedEffect(gateway, graceSeconds) {
+        var leftAt = 0L
+        var hasBeenVisible = false
+        LifecycleHelp.appVisible.collect { visible ->
+            if (visible) {
+                hasBeenVisible = true
+                val since = leftAt
+                if (since != 0L &&
+                    System.currentTimeMillis() - since > graceSeconds * 1000L
+                ) {
+                    gateway.onAppBackground()
                 }
-
-                Lifecycle.Event.ON_START -> {
-                    val since = leftAt.longValue
-                    if (since != 0L &&
-                        System.currentTimeMillis() - since > graceSeconds * 1000L
-                    ) {
-                        gateway.onAppBackground()
-                    }
-                    leftAt.longValue = 0L
-                }
-
-                else -> Unit
+                leftAt = 0L
+            } else if (hasBeenVisible) {
+                leftAt = System.currentTimeMillis()
+                if (graceSeconds == 0) gateway.onAppBackground()
             }
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val locked = settings.enabled && access.hasPassword && settings.verifyOnAppStart &&

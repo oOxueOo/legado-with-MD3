@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -57,6 +58,8 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -148,6 +151,8 @@ import kotlin.coroutines.suspendCoroutine
  * 主界面
  */
 open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
+
+    internal open val isDestinationActivity: Boolean get() = false
 
     private data class RouteEvent(
         val route: NavKey,
@@ -415,8 +420,17 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
     internal var activeReadBookRoute: MainRouteReadBook? = null
     internal var activeMangaKeyHandler: ((Int) -> Boolean)? = null
 
+    /** 独立 Activity 的音频播放页返回动作（先走结束回调，再关闭 Activity）。 */
+    internal var audioDestinationBackHandler: (() -> Unit)? = null
+
+    /** 当前栈顶路由，供 onResume 重新校准视频画中画前置标记。 */
+    private var topRouteForSystem: androidx.navigation3.runtime.NavKey? = null
+
     /** 听书/朗读浮层及其退场动画期间，由浮层接管窗口交互。 */
     private var isPlaybackOverlayVisible = false
+
+    /** onNewIntent 到达时 Activity 还未 RESUMED，等 onResume 后再发浮层请求，避免门禁收集器漏收。 */
+    private var pendingOpenReadAloudPlayer = false
 
     private val foregroundReadBookInputHandler: ReadBookInputHandler?
         get() = activeReadBookInputHandler?.takeIf {
@@ -445,12 +459,21 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
     private var startupOverlayPending = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        startupOverlayPending = savedInstanceState == null
-        installSplashScreen()
-        shouldApplyDefaultToRead = savedInstanceState == null
-        restoredReadBookRoute = savedInstanceState?.restoreReadBookRoute()
-            ?: navRouteTracker.lastReadBookRoute()
+        startupOverlayPending = savedInstanceState == null && !isDestinationActivity
+        // 重页面独立 Activity 的主题是普通页面主题，不走启动闪屏，避免非 SplashScreen 主题异常或闪一下。
+        if (!isDestinationActivity) installSplashScreen()
+        shouldApplyDefaultToRead = savedInstanceState == null && !isDestinationActivity
+        restoredReadBookRoute = if (isDestinationActivity) {
+            null
+        } else {
+            savedInstanceState?.restoreReadBookRoute()
+                ?: navRouteTracker.lastReadBookRoute()
+        }
         super.onCreate(savedInstanceState)
+        MainNavigator.attachHostActivity(this)
+
+        // 重页面独立 Activity 只承载当前页面：跳过欢迎页、更新检查、备份同步、书架预热等主壳启动工作。
+        if (isDestinationActivity) return
 
         if (checkStartupRoute()) return
         if (startupOverlayPending) showStartupWelcomeBackground()
@@ -514,7 +537,19 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
 
     override fun onResume() {
         super.onResume()
+        MainNavigator.attachHostActivity(this)
+        isVideoRouteOnTop = topRouteForSystem is MainRouteVideoPlay
         requestLocalNetworkPermissionIfBlocked()
+        if (pendingOpenReadAloudPlayer) {
+            window.decorView.post {
+                if (pendingOpenReadAloudPlayer &&
+                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                ) {
+                    pendingOpenReadAloudPlayer = false
+                    ReadAloudPlayerOverlayBus.request()
+                }
+            }
+        }
         if (isPlaybackOverlayVisible) {
             // 阅读器在 ON_RESUME 里会按自己的菜单状态重设系统栏（可能重新隐藏），
             // 播放浮层盖在它上面，晚一帧再把系统栏抢回来。
@@ -538,7 +573,11 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.getBooleanExtra(MainIntent.EXTRA_OPEN_READ_ALOUD_PLAYER, false)) {
-            ReadAloudPlayerOverlayBus.request()
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                ReadAloudPlayerOverlayBus.request()
+            } else {
+                pendingOpenReadAloudPlayer = true
+            }
             return
         }
         if (intent.getBooleanExtra(MainIntent.EXTRA_WEB_SERVICE_LOCAL_NETWORK, false)) {
@@ -610,6 +649,7 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
             val resolved = MainNavigator.resolveStartRoute(intent)
             val hasExplicitStartRoute = intent?.hasExplicitStartRoute() == true
             when {
+                isDestinationActivity -> arrayOf(resolved)
                 resolved is MainRouteAudioPlay -> arrayOf(MainRouteHome)
                 MainIntent.shouldOpenRouteWithHomeParent(intent) -> {
                     if (resolved == MainRouteHome) {
@@ -665,7 +705,22 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
                 .clipToBounds()
                 .consumeWindowInsets(mainAdaptiveInsets)
         } ?: Modifier.fillMaxSize()
-        SideEffect { navRouteTracker.onBackStackChanged(backStack) }
+        SideEffect {
+            navRouteTracker.onBackStackChanged(backStack)
+            topRouteForSystem = activeRoute
+        }
+        val mainLifecycleOwner = LocalLifecycleOwner.current
+        DisposableEffect(mainLifecycleOwner, backStack) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    navRouteTracker.onBackStackChanged(backStack)
+                    MainNavigator.attachHostActivity(this@MainActivity)
+                    isVideoRouteOnTop = backStack.lastOrNull() is MainRouteVideoPlay
+                }
+            }
+            mainLifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { mainLifecycleOwner.lifecycle.removeObserver(observer) }
+        }
         // Nav3 的默认 contentKey 还带路由类型，所以按同一规则重建一个 NavEntry 来比对栈顶。
         // 覆盖层场景用它决定「是不是最上面那层」，双栏场景用它决定左栏是展开还是收拢。
         val isTopEntry: (Any) -> Boolean = { contentKey ->
@@ -683,7 +738,10 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
 
         // 两种播放页共享同窗口形变容器，导航栈保留原页面作为动画背景。
         val initialAudioRoute =
-            remember { MainNavigator.resolveStartRoute(intent) as? MainRouteAudioPlay }
+            remember {
+                if (isDestinationActivity) null
+                else MainNavigator.resolveStartRoute(intent) as? MainRouteAudioPlay
+            }
         var initialAudioHandled by rememberSaveable { mutableStateOf(false) }
         var readAloudPlayerVisible by rememberSaveable {
             mutableStateOf(
@@ -742,7 +800,24 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
                     )
                 }
             }
-            ReadAloudPlayerOverlayBus.events.collect { openPlayer(it) }
+        }
+        LaunchedEffect(mainLifecycleOwner) {
+            mainLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                ReadAloudPlayerOverlayBus.events.collect { request ->
+                    if (request.source == PlaybackCapsuleSource.AudioBook) {
+                        // 有声书播放页改走独立 Activity，点击胶囊也走系统窗口转场。
+                        startActivity(
+                            MainIntent.createAudioPlayIntent(
+                                this@MainActivity,
+                                bookUrl = request.bookUrl.takeIf { it.isNotBlank() },
+                                inBookshelf = request.inBookshelf,
+                            )
+                        )
+                    } else {
+                        openPlayer(request)
+                    }
+                }
+            }
         }
         val playerVisible = readAloudPlayerVisible || audioPlayerVisible
 
@@ -751,7 +826,12 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
         // 又避免 NavDisplay 在根栈直接 finish 造成一下退出。
         var rootExitHintVisible by remember { mutableStateOf(false) }
         var lastRootExitBackAt by remember { mutableLongStateOf(0L) }
-        val handleActivityBack: () -> Unit = {
+        val handleActivityBack: () -> Unit = handleBack@{
+            if (isDestinationActivity && activeRoute is MainRouteAudioPlay) {
+                val handler = audioDestinationBackHandler
+                if (handler != null) handler() else finish()
+                return@handleBack
+            }
             val atMainRoot = activeRoute == MainRouteHome &&
                 backStack.size <= 1 &&
                 !playerVisible &&
@@ -969,23 +1049,11 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
                                 panesEnabled = listDetailEnabled,
                                 onNavigationRailWidthChanged = { navigationRailWidth = it },
                                 navigateToRoute = { route ->
-                                    if (route is MainRouteAudioPlay) {
-                                        pageShellCapsuleScope.launch {
-                                            openPlayer(
-                                                PlaybackCapsuleState(
-                                                    source = PlaybackCapsuleSource.AudioBook,
-                                                    bookUrl = route.bookUrl.orEmpty(),
-                                                    inBookshelf = route.inBookshelf,
-                                                )
-                                            )
-                                        }
-                                    } else {
-                                        MainNavigator.navigateToRoute(
-                                            backStack,
-                                            route,
-                                            navRouteTracker
-                                        )
-                                    }
+                                    MainNavigator.navigateToRoute(
+                                        backStack,
+                                        route,
+                                        navRouteTracker
+                                    )
                                 },
                                 onNavigateBack = {
                                     if (activeRoute == MainRouteHome && backStack.size <= 1) {
@@ -1013,7 +1081,8 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
                         }
                     ) {
                         ReadAloudShellHost(
-                            showCapsule = pageShellShowCapsule,
+                            showCapsule = pageShellShowCapsule &&
+                                !(isDestinationActivity && activeRoute is MainRouteAudioPlay),
                             hidden = useHomeCapsule,
                             anchorPreview = capsuleAnchorPreview,
                             onCapsulePositionChanged = { x, y ->
@@ -1103,10 +1172,13 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
                     !playerVisible && !morphPresent
                 BackHandler(
                     // 根页无论是否开启预测性返回都要先接管返回，才能实现“两次返回退出”；
-                    // 关闭预测性返回时继续由宿主统一接管所有层级。
-                    enabled = atMainRoot || shouldHandleActivityBack(
-                        predictiveBackEnabled = configuration.appShell.predictiveBackEnabled,
-                        playerPresent = playerVisible || morphPresent,
+                    // 关闭预测性返回时继续由宿主统一接管所有层级。独立目的地 Activity 的
+                    // 返回交给 NavDisplay / 系统窗口转场处理，避免拦掉 Activity 级返回动画。
+                    enabled = !isDestinationActivity && (
+                        atMainRoot || shouldHandleActivityBack(
+                            predictiveBackEnabled = configuration.appShell.predictiveBackEnabled,
+                            playerPresent = playerVisible || morphPresent,
+                        )
                     )
                 ) {
                     handleActivityBack()
@@ -1366,6 +1438,8 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
 
     override fun onDestroy() {
         super.onDestroy()
+        MainNavigator.detachHostActivity(this)
+        if (isDestinationActivity) return
         Coroutine.async {
             BookHelp.clearInvalidCache()
         }

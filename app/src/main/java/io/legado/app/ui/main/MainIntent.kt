@@ -1,8 +1,12 @@
 package io.legado.app.ui.main
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import io.legado.app.domain.model.RecoveryTarget
 import io.legado.app.ui.config.ConfigTag
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 object MainIntent {
     const val EXTRA_START_ROUTE = "startRoute"
@@ -22,6 +26,22 @@ object MainIntent {
     const val EXTRA_READ_ALOUD = "readAloud"
     const val EXTRA_IN_BOOKSHELF = "inBookshelf"
     const val EXTRA_CHAPTER_CHANGED = "chapterChanged"
+    const val EXTRA_SHARED_COVER_KEY = "sharedCoverKey"
+    const val EXTRA_OPEN_REQUEST_ID = "openRequestId"
+    const val EXTRA_CHAPTER_INDEX = "chapterIndex"
+    const val EXTRA_CHAPTER_POS = "chapterPos"
+    const val EXTRA_RECOVERED_CHAPTER = "recoveredChapter"
+    const val EXTRA_RECOVERED_DIGEST = "recoveredDigest"
+    const val EXTRA_VIDEO_RSS_ORIGIN = "videoRssOrigin"
+    const val EXTRA_VIDEO_RSS_LINK = "videoRssLink"
+    const val EXTRA_VIDEO_RSS_SORT = "videoRssSort"
+    const val EXTRA_VIDEO_RSS_TITLE = "videoRssTitle"
+    const val EXTRA_RETURN_TO_READER = "returnToReader"
+    const val EXTRA_BOOK_DELETED = "bookDeleted"
+    const val EXTRA_RETURN_TO_EXISTING_READER = "returnToExistingReader"
+    const val EXTRA_READER_CHAPTER_CHANGED = "readerChapterChanged"
+    const val EXTRA_READER_CHAPTER_INDEX = "readerChapterIndex"
+    const val EXTRA_READER_CHAPTER_POS = "readerChapterPos"
     const val EXTRA_EXPLORE_NAME = "exploreName"
     const val EXTRA_SOURCE_URL = "sourceUrl"
     const val EXTRA_BOOK_SOURCE_IMPORT = "bookSourceImport"
@@ -222,27 +242,20 @@ object MainIntent {
         readAloud: Boolean = false,
         inBookshelf: Boolean = true,
         chapterChanged: Boolean = false,
-    ): Intent {
-        return createLauncherIntent(context).apply {
-            putExtra(EXTRA_START_ROUTE, MainRouteConst.ROUTE_READ_BOOK)
-            bookUrl?.let { putExtra(EXTRA_BOOK_URL, it) }
-            putExtra(EXTRA_READ_ALOUD, readAloud)
-            putExtra(EXTRA_IN_BOOKSHELF, inBookshelf)
-            putExtra(EXTRA_CHAPTER_CHANGED, chapterChanged)
-        }
-    }
+    ): Intent = createDestinationIntent(
+        context,
+        MainRouteReadBook(
+            bookUrl = bookUrl,
+            readAloud = readAloud,
+            inBookshelf = inBookshelf,
+            chapterChanged = chapterChanged,
+        ),
+    )
 
     fun createReadBookMediaControlIntent(context: Context): Intent =
         createReadBookIntent(context, bookUrl = io.legado.app.model.ReadAloud.bookSession.book?.bookUrl,
             readAloud = true).apply {
-            // 复用 launcher Activity 并移除其上层的旧 Activity；Nav3 父栈另行重建，
-            // 让阅读页返回时始终落到主页。
-            addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP
-            )
-            putExtra(EXTRA_ROUTE_HOME_AS_PARENT, true)
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
 
     internal fun shouldOpenRouteWithHomeParent(intent: Intent?): Boolean =
@@ -253,35 +266,33 @@ object MainIntent {
         bookUrl: String? = null,
         inBookshelf: Boolean = true,
         chapterChanged: Boolean = false,
-    ): Intent = createLauncherIntent(context).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        putExtra(EXTRA_START_ROUTE, MainRouteConst.ROUTE_READ_MANGA)
-        bookUrl?.let { putExtra(EXTRA_BOOK_URL, it) }
-        putExtra(EXTRA_IN_BOOKSHELF, inBookshelf)
-        putExtra(EXTRA_CHAPTER_CHANGED, chapterChanged)
-    }
+    ): Intent = createDestinationIntent(
+        context,
+        MainRouteReadManga(
+            bookUrl = bookUrl,
+            inBookshelf = inBookshelf,
+            chapterChanged = chapterChanged,
+            openRequestId = System.nanoTime(),
+        ),
+    )
 
     fun createAudioPlayIntent(
         context: Context,
         bookUrl: String? = null,
         inBookshelf: Boolean = true,
-    ): Intent = createLauncherIntent(context).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        putExtra(EXTRA_START_ROUTE, MainRouteConst.ROUTE_AUDIO_PLAY)
-        bookUrl?.let { putExtra(EXTRA_BOOK_URL, it) }
-        putExtra(EXTRA_IN_BOOKSHELF, inBookshelf)
-    }
+    ): Intent = createDestinationIntent(
+        context,
+        MainRouteAudioPlay(bookUrl = bookUrl, inBookshelf = inBookshelf),
+    ).apply { addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP) }
 
     fun createVideoPlayIntent(
         context: Context,
         bookUrl: String? = null,
         inBookshelf: Boolean = true,
-    ): Intent = createLauncherIntent(context).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        putExtra(EXTRA_START_ROUTE, MainRouteConst.ROUTE_VIDEO_PLAY)
-        bookUrl?.let { putExtra(EXTRA_BOOK_URL, it) }
-        putExtra(EXTRA_IN_BOOKSHELF, inBookshelf)
-    }
+    ): Intent = createDestinationIntent(
+        context,
+        MainRouteVideoPlay(bookUrl = bookUrl, inBookshelf = inBookshelf),
+    )
 
     fun createSearchIntent(
         context: Context,
@@ -304,16 +315,88 @@ object MainIntent {
         bookUrl: String,
         origin: String? = null,
         coverPath: String? = null
-    ): Intent {
-        return createLauncherIntent(context).apply {
-            putExtra(EXTRA_START_ROUTE, MainRouteConst.ROUTE_BOOK_INFO)
-            putExtra(EXTRA_BOOK_NAME, name)
-            putExtra(EXTRA_BOOK_AUTHOR, author)
-            putExtra(EXTRA_BOOK_URL, bookUrl)
-            putExtra(EXTRA_BOOK_ORIGIN, origin)
-            putExtra(EXTRA_BOOK_COVER, coverPath)
+    ): Intent = createDestinationIntent(
+        context,
+        MainRouteBookInfo(
+            name = name,
+            author = author,
+            bookUrl = bookUrl,
+            origin = origin,
+            coverPath = coverPath,
+        ),
+    )
+
+    /**
+     * 四个重页面各由独立 Activity 承载，页面切换交给系统 Activity 窗口动画，
+     * 不再在单 Activity 的 NavDisplay 里做整页转场（复刻阅读 X）。
+     */
+    internal fun createDestinationIntent(context: Context, route: MainRoute): Intent {
+        val target = when (route) {
+            is MainRouteBookInfo -> BookInfoActivity::class.java
+            is MainRouteReadBook -> ReadBookActivity::class.java
+            is MainRouteReadManga -> ReadMangaActivity::class.java
+            is MainRouteAudioPlay -> AudioPlayActivity::class.java
+            is MainRouteVideoPlay -> VideoPlayerActivity::class.java
+            else -> error("Not a destination route: $route")
+        }
+        return Intent(context, target).apply {
+            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            when (route) {
+                is MainRouteBookInfo -> {
+                    putExtra(EXTRA_START_ROUTE, MainRouteConst.ROUTE_BOOK_INFO)
+                    putExtra(EXTRA_BOOK_NAME, route.name)
+                    putExtra(EXTRA_BOOK_AUTHOR, route.author)
+                    putExtra(EXTRA_BOOK_URL, route.bookUrl)
+                    putExtra(EXTRA_BOOK_ORIGIN, route.origin)
+                    putExtra(EXTRA_BOOK_COVER, route.coverPath)
+                    putExtra(EXTRA_SHARED_COVER_KEY, route.sharedCoverKey)
+                    putExtra(EXTRA_OPEN_REQUEST_ID, route.openRequestId)
+                }
+                is MainRouteReadBook -> {
+                    putExtra(EXTRA_START_ROUTE, MainRouteConst.ROUTE_READ_BOOK)
+                    route.bookUrl?.let { putExtra(EXTRA_BOOK_URL, it) }
+                    putExtra(EXTRA_READ_ALOUD, route.readAloud)
+                    putExtra(EXTRA_IN_BOOKSHELF, route.inBookshelf)
+                    putExtra(EXTRA_CHAPTER_CHANGED, route.chapterChanged)
+                    putExtra(EXTRA_SHARED_COVER_KEY, route.sharedCoverKey)
+                    putExtra(EXTRA_CHAPTER_INDEX, route.chapterIndex)
+                    putExtra(EXTRA_CHAPTER_POS, route.chapterPos)
+                    putExtra(EXTRA_RECOVERED_DIGEST, route.recoveredDigest)
+                    route.recoveredChapter?.let {
+                        putExtra(EXTRA_RECOVERED_CHAPTER, Json.encodeToString(it))
+                    }
+                }
+                is MainRouteReadManga -> {
+                    putExtra(EXTRA_START_ROUTE, MainRouteConst.ROUTE_READ_MANGA)
+                    route.bookUrl?.let { putExtra(EXTRA_BOOK_URL, it) }
+                    putExtra(EXTRA_IN_BOOKSHELF, route.inBookshelf)
+                    putExtra(EXTRA_CHAPTER_CHANGED, route.chapterChanged)
+                    putExtra(EXTRA_SHARED_COVER_KEY, route.sharedCoverKey)
+                    putExtra(EXTRA_OPEN_REQUEST_ID, route.openRequestId)
+                }
+                is MainRouteAudioPlay -> {
+                    putExtra(EXTRA_START_ROUTE, MainRouteConst.ROUTE_AUDIO_PLAY)
+                    route.bookUrl?.let { putExtra(EXTRA_BOOK_URL, it) }
+                    putExtra(EXTRA_IN_BOOKSHELF, route.inBookshelf)
+                    putExtra(EXTRA_SHARED_COVER_KEY, route.sharedCoverKey)
+                }
+                is MainRouteVideoPlay -> {
+                    putExtra(EXTRA_START_ROUTE, MainRouteConst.ROUTE_VIDEO_PLAY)
+                    route.bookUrl?.let { putExtra(EXTRA_BOOK_URL, it) }
+                    putExtra(EXTRA_IN_BOOKSHELF, route.inBookshelf)
+                    putExtra(EXTRA_VIDEO_RSS_ORIGIN, route.rssOrigin)
+                    putExtra(EXTRA_VIDEO_RSS_LINK, route.rssLink)
+                    putExtra(EXTRA_VIDEO_RSS_SORT, route.rssSort)
+                    putExtra(EXTRA_VIDEO_RSS_TITLE, route.rssTitle)
+                }
+            }
         }
     }
+
+    internal fun readRecoveryTarget(intent: Intent?): RecoveryTarget? =
+        intent?.getStringExtra(EXTRA_RECOVERED_CHAPTER)?.let {
+            runCatching { Json.decodeFromString(RecoveryTarget.serializer(), it) }.getOrNull()
+        }
 
     fun createBookCharacterDetailIntent(
         context: Context,

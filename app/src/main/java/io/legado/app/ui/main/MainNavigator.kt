@@ -3,6 +3,7 @@ package io.legado.app.ui.main
 import android.app.Activity
 import android.content.Intent
 import androidx.navigation3.runtime.NavKey
+import java.lang.ref.WeakReference
 import io.legado.app.data.entities.Book
 import io.legado.app.feature.reader.platform.ReaderPerfTrace
 import io.legado.app.help.book.isLocalManga
@@ -17,6 +18,49 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 object MainNavigator {
+
+    private var hostActivityRef: WeakReference<Activity>? = null
+
+    fun attachHostActivity(activity: Activity) {
+        hostActivityRef = WeakReference(activity)
+    }
+
+    fun detachHostActivity(activity: Activity) {
+        if (hostActivityRef?.get() === activity) hostActivityRef = null
+    }
+
+    private fun isDestinationRoute(route: NavKey): Boolean =
+        route is MainRouteBookInfo || route is MainRouteReadBook ||
+            route is MainRouteReadManga || route is MainRouteAudioPlay ||
+            route is MainRouteVideoPlay
+
+    private fun launchDestinationActivity(
+        route: NavKey,
+        backStack: MutableList<NavKey>,
+        tracker: MainNavRouteTracker?,
+        resetToHome: Boolean,
+    ): Boolean {
+        if (!isDestinationRoute(route)) return false
+        val activity = hostActivityRef?.get()
+            ?.takeIf { !it.isFinishing && !it.isDestroyed }
+            ?: return false
+        // onNewIntent 到已经是栈顶的播放器/阅读 Activity：交给下面的栈处理原地替换，
+        // 不再叠一层相同 Activity。
+        val sameSingletonHost = when (route) {
+            is MainRouteAudioPlay -> activity is AudioPlayActivity
+            is MainRouteReadBook -> activity is ReadBookActivity
+            is MainRouteReadManga -> activity is ReadMangaActivity
+            else -> false
+        }
+        if (sameSingletonHost) return false
+        if (resetToHome) {
+            backStack.clear()
+            backStack.add(MainRouteHome)
+            tracker?.onBackStackChanged(backStack)
+        }
+        activity.startActivity(MainIntent.createDestinationIntent(activity, route as MainRoute))
+        return true
+    }
 
     var backNavigationInProgress = false
         private set
@@ -82,6 +126,24 @@ object MainNavigator {
         }
         val currentRoute = backStack.lastOrNull()
         if (currentRoute == route) return
+
+        // 详情页 / 阅读页 / 漫画 / 音频 / 视频分别由独立 Activity 承载，
+        // 转场由系统 Activity 窗口动画处理，不再压进当前 Activity 的 Nav3 栈。
+        if (launchDestinationActivity(route, backStack, tracker, resetToHome)) return
+
+        if (route is MainRouteReadBook && hostActivityRef?.get() is ReadBookActivity) {
+            // ReadBookActivity 本地漫画重定向后栈顶是漫画路由；通知再次打开同一本书时原地换回。
+            if (currentRoute is MainRouteReadBook || currentRoute is MainRouteReadManga) {
+                backStack[backStack.lastIndex] = route
+            } else {
+                // 在阅读 Activity 的子页面（搜索/书源等）里再次打开阅读页：直接收成单阅读路由，
+                // 不要把 MainRouteHome 压进阅读 Activity。
+                backStack.clear()
+                backStack.add(route)
+            }
+            tracker?.onBackStackChanged(backStack)
+            return
+        }
 
         // "Read" in a detail page opened by the reader returns to that existing session.
         if (route is MainRouteReadBook && currentRoute is MainRouteBookInfo) {
@@ -610,12 +672,17 @@ object MainNavigator {
             MainRouteConst.ROUTE_BOOK_CACHE_MANAGE -> MainRouteBookCacheManage
             MainRouteConst.ROUTE_READ_BOOK -> MainRouteReadBook(
                 bookUrl = intent?.getStringExtra(MainIntent.EXTRA_BOOK_URL),
+                recoveredChapter = MainIntent.readRecoveryTarget(intent),
+                recoveredDigest = intent?.getStringExtra(MainIntent.EXTRA_RECOVERED_DIGEST),
+                chapterIndex = intent?.getIntExtra(MainIntent.EXTRA_CHAPTER_INDEX, -1) ?: -1,
+                chapterPos = intent?.getIntExtra(MainIntent.EXTRA_CHAPTER_POS, -1) ?: -1,
                 readAloud = intent?.getBooleanExtra(MainIntent.EXTRA_READ_ALOUD, false) == true,
                 inBookshelf = intent?.getBooleanExtra(MainIntent.EXTRA_IN_BOOKSHELF, true) != false,
                 chapterChanged = intent?.getBooleanExtra(
                     MainIntent.EXTRA_CHAPTER_CHANGED,
                     false
                 ) == true,
+                sharedCoverKey = intent?.getStringExtra(MainIntent.EXTRA_SHARED_COVER_KEY),
             )
             MainRouteConst.ROUTE_READ_MANGA -> MainRouteReadManga(
                 bookUrl = intent?.getStringExtra(MainIntent.EXTRA_BOOK_URL),
@@ -624,15 +691,22 @@ object MainNavigator {
                     MainIntent.EXTRA_CHAPTER_CHANGED,
                     false,
                 ) == true,
-                openRequestId = System.nanoTime(),
+                openRequestId = intent?.getLongExtra(MainIntent.EXTRA_OPEN_REQUEST_ID, 0L)
+                    ?.takeIf { it != 0L } ?: System.nanoTime(),
+                sharedCoverKey = intent?.getStringExtra(MainIntent.EXTRA_SHARED_COVER_KEY),
             )
             MainRouteConst.ROUTE_AUDIO_PLAY -> MainRouteAudioPlay(
                 bookUrl = intent?.getStringExtra(MainIntent.EXTRA_BOOK_URL),
                 inBookshelf = intent?.getBooleanExtra(MainIntent.EXTRA_IN_BOOKSHELF, true) != false,
+                sharedCoverKey = intent?.getStringExtra(MainIntent.EXTRA_SHARED_COVER_KEY),
             )
             MainRouteConst.ROUTE_VIDEO_PLAY -> MainRouteVideoPlay(
                 bookUrl = intent?.getStringExtra(MainIntent.EXTRA_BOOK_URL),
                 inBookshelf = intent?.getBooleanExtra(MainIntent.EXTRA_IN_BOOKSHELF, true) != false,
+                rssOrigin = intent?.getStringExtra(MainIntent.EXTRA_VIDEO_RSS_ORIGIN),
+                rssLink = intent?.getStringExtra(MainIntent.EXTRA_VIDEO_RSS_LINK),
+                rssSort = intent?.getStringExtra(MainIntent.EXTRA_VIDEO_RSS_SORT),
+                rssTitle = intent?.getStringExtra(MainIntent.EXTRA_VIDEO_RSS_TITLE),
             )
             MainRouteConst.ROUTE_SEARCH -> MainRouteSearch(
                 key = intent?.getStringExtra(MainIntent.EXTRA_SEARCH_KEY),
@@ -647,7 +721,9 @@ object MainNavigator {
                         author = intent.getStringExtra(MainIntent.EXTRA_BOOK_AUTHOR),
                         bookUrl = bookUrl,
                         origin = intent.getStringExtra(MainIntent.EXTRA_BOOK_ORIGIN),
-                        coverPath = intent.getStringExtra(MainIntent.EXTRA_BOOK_COVER)
+                        coverPath = intent.getStringExtra(MainIntent.EXTRA_BOOK_COVER),
+                        sharedCoverKey = intent.getStringExtra(MainIntent.EXTRA_SHARED_COVER_KEY),
+                        openRequestId = intent.getLongExtra(MainIntent.EXTRA_OPEN_REQUEST_ID, 0L),
                     )
                 } ?: MainRouteHome
 

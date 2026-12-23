@@ -878,6 +878,7 @@ fun MainActivity.mainEntryProvider(
     }
 
     entry<MainRouteReadBook> { route ->
+        val readerContext = LocalContext.current
         // A legacy reading intent can carry a book URL or request the last-read book.
         // Resolve it before composing the text reader so it never starts a manga as text.
         var routeChecked by remember(route) { mutableStateOf(false) }
@@ -904,6 +905,22 @@ fun MainActivity.mainEntryProvider(
             val readBookViewModel = koinViewModel<ReadBookViewModel>(
                 key = "ReadBook:${route.bookUrl ?: "last-read"}"
             )
+            val bookInfoResultLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartActivityForResult()
+            ) { result ->
+                val data = result.data ?: return@rememberLauncherForActivityResult
+                if (data.getBooleanExtra(MainIntent.EXTRA_BOOK_DELETED, false)) {
+                    readBookViewModel.onIntent(ReadBookIntent.BookInfoResult(true))
+                } else if (data.getBooleanExtra(MainIntent.EXTRA_RETURN_TO_EXISTING_READER, false)) {
+                    if (data.getBooleanExtra(MainIntent.EXTRA_READER_CHAPTER_CHANGED, false)) {
+                        val index = data.getIntExtra(MainIntent.EXTRA_READER_CHAPTER_INDEX, -1)
+                        val position = data.getIntExtra(MainIntent.EXTRA_READER_CHAPTER_POS, 0)
+                        if (index >= 0) {
+                            readBookViewModel.onIntent(ReadBookIntent.OpenChapterResult(index, position))
+                        }
+                    }
+                }
+            }
             ReaderPerfTrace.marker("nav.book-vm.ready")
             val readerSessionViewModel = koinViewModel<ReaderSessionViewModel>(
                 key = "ReaderSession:${route.bookUrl ?: "last-read"}"
@@ -1020,12 +1037,16 @@ fun MainActivity.mainEntryProvider(
                         ?: MainRouteReplaceRules(bookUrl))
                 },
                 onOpenBookInfo = { name, author, bookUrl ->
-                    onNavigateToRoute(
+                    val bookInfoIntent = MainIntent.createDestinationIntent(
+                        readerContext,
                         MainRouteBookInfo(
                             name, author, bookUrl,
                             openRequestId = System.nanoTime(),
-                        )
-                    )
+                        ),
+                    ).apply {
+                        putExtra(MainIntent.EXTRA_RETURN_TO_READER, true)
+                    }
+                    bookInfoResultLauncher.launch(bookInfoIntent)
                 },
                 onOpenSearch = { word, bookUrl, autoFocus ->
                     onNavigateToRoute(
@@ -1134,6 +1155,7 @@ fun MainActivity.mainEntryProvider(
     }
 
     entry<MainRouteReadManga> { route ->
+        val mangaContext = LocalContext.current
         PrivateReadGate(
             bookUrl = route.bookUrl,
             onExit = { exitReaderGate(backStack, route) },
@@ -1142,6 +1164,24 @@ fun MainActivity.mainEntryProvider(
             val mangaViewModel = koinViewModel<MangaReaderViewModel>(
                 key = "ReadManga:${route.bookUrl ?: "last-read"}",
             )
+            val mangaBookInfoLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartActivityForResult()
+            ) { result ->
+                val data = result.data ?: return@rememberLauncherForActivityResult
+                if (data.getBooleanExtra(MainIntent.EXTRA_BOOK_DELETED, false)) {
+                    MainNavigator.navigateBack(
+                        this@mainEntryProvider, backStack, navRouteTracker, fromRoute = route,
+                    )
+                } else if (data.getBooleanExtra(MainIntent.EXTRA_RETURN_TO_EXISTING_READER, false)) {
+                    if (data.getBooleanExtra(MainIntent.EXTRA_READER_CHAPTER_CHANGED, false)) {
+                        val index = data.getIntExtra(MainIntent.EXTRA_READER_CHAPTER_INDEX, -1)
+                        val position = data.getIntExtra(MainIntent.EXTRA_READER_CHAPTER_POS, 0)
+                        if (index >= 0) {
+                            mangaViewModel.onIntent(MangaReaderIntent.OpenChapter(index, position))
+                        }
+                    }
+                }
+            }
             ConsumeBookPageResult(route, backStack.lastOrNull() == route, navRouteTracker) { result ->
                 when (result) {
                     is BookPageResult.ChapterSelected ->
@@ -1183,12 +1223,16 @@ fun MainActivity.mainEntryProvider(
                     )
                 },
                 onOpenBookInfo = { name, author, bookUrl ->
-                    onNavigateToRoute(
+                    val bookInfoIntent = MainIntent.createDestinationIntent(
+                        mangaContext,
                         MainRouteBookInfo(
                             name, author, bookUrl,
                             openRequestId = System.nanoTime(),
-                        )
-                    )
+                        ),
+                    ).apply {
+                        putExtra(MainIntent.EXTRA_RETURN_TO_READER, true)
+                    }
+                    mangaBookInfoLauncher.launch(bookInfoIntent)
                 },
                 onOpenSourceLogin = { sourceUrl ->
                     onNavigateToRoute(MainRouteSourceLogin(SourceLoginType.BookSource, sourceUrl))
@@ -1229,6 +1273,8 @@ fun MainActivity.mainEntryProvider(
                         navRouteTracker,
                         fromRoute = route,
                     )
+                } else if (this@mainEntryProvider.isDestinationActivity) {
+                    this@mainEntryProvider.finish()
                 } else {
                     backStack.clear()
                     backStack.add(MainRouteHome)
@@ -1266,17 +1312,30 @@ fun MainActivity.mainEntryProvider(
         }
     }
 
-    // 兼容已保存的导航栈。新入口在 MainActivity 直接打开同窗口播放浮层。
-    entry<MainRouteAudioPlay>(metadata = modalOverlayEntryMetadata()) { route ->
-        LaunchedEffect(route) {
-            ReadAloudPlayerOverlayBus.request(
-                PlaybackCapsuleState(
-                    source = PlaybackCapsuleSource.AudioBook,
-                    bookUrl = route.bookUrl.orEmpty(),
-                    inBookshelf = route.inBookshelf,
-                )
+    // 独立 Activity 里直接渲染播放页；主界面只保留旧栈兼容入口。
+    entry<MainRouteAudioPlay>(
+        metadata = if (this@mainEntryProvider.isDestinationActivity) {
+            emptyMap<String, Any>()
+        } else {
+            modalOverlayEntryMetadata()
+        }
+    ) { route ->
+        if (this@mainEntryProvider.isDestinationActivity) {
+            this@mainEntryProvider.AudioPlayDestinationContent(
+                route = route,
+                onExit = { onNavigateBack() },
             )
-            if (backStack.size > 1) onNavigateBack() else backStack[0] = MainRouteHome
+        } else {
+            LaunchedEffect(route) {
+                ReadAloudPlayerOverlayBus.request(
+                    PlaybackCapsuleState(
+                        source = PlaybackCapsuleSource.AudioBook,
+                        bookUrl = route.bookUrl.orEmpty(),
+                        inBookshelf = route.inBookshelf,
+                    )
+                )
+                if (backStack.size > 1) onNavigateBack() else backStack[0] = MainRouteHome
+            }
         }
     }
 
@@ -1476,6 +1535,29 @@ fun MainActivity.mainEntryProvider(
 
     entry<MainRouteBookInfo> { route ->
         val bookInfoViewModel = koinViewModel<BookInfoViewModel>(key = "BookInfo:${route.bookUrl}")
+        val returnToExistingReader = this@mainEntryProvider.isDestinationActivity &&
+            this@mainEntryProvider.intent.getBooleanExtra(
+                MainIntent.EXTRA_RETURN_TO_READER,
+                false,
+            )
+        val bookInfoEntryScope = rememberCoroutineScope()
+        fun finishReturningToExistingReader(bookUrl: String, chapterChanged: Boolean) {
+            bookInfoEntryScope.launch {
+                val book = this@mainEntryProvider.bookRepository.getBook(bookUrl)
+                this@mainEntryProvider.setResult(
+                    Activity.RESULT_OK,
+                    Intent()
+                        .putExtra(MainIntent.EXTRA_RETURN_TO_EXISTING_READER, true)
+                        .putExtra(MainIntent.EXTRA_READER_CHAPTER_CHANGED, chapterChanged)
+                        .putExtra(
+                            MainIntent.EXTRA_READER_CHAPTER_INDEX,
+                            book?.durChapterIndex ?: -1,
+                        )
+                        .putExtra(MainIntent.EXTRA_READER_CHAPTER_POS, book?.durChapterPos ?: 0),
+                )
+                this@mainEntryProvider.finish()
+            }
+        }
         ConsumeBookPageResult(route, backStack.lastOrNull() == route, navRouteTracker) { result ->
             when (result) {
                 is BookPageResult.ChapterSelected -> bookInfoViewModel.onTocResult(
@@ -1506,23 +1588,36 @@ fun MainActivity.mainEntryProvider(
             },
             onFinish = { resultCode, _ ->
                 val parent = backStack.getOrNull(backStack.lastIndex - 1)
-                val popped = MainNavigator.navigateBack(
-                    this@mainEntryProvider,
-                    backStack,
-                    navRouteTracker,
-                    fromRoute = route,
-                )
-                if (popped) {
-                    if (parent is MainRouteReadBook) {
-                        navRouteTracker.reportBookInfoResult(
-                            parent,
-                            resultCode == Activity.RESULT_OK
-                        )
-                    } else if (parent is MainRouteReadManga && resultCode == Activity.RESULT_OK) {
-                        navRouteTracker.reportBookPageResult(parent, BookPageResult.BookDeleted)
+                if (parent == null) {
+                    this@mainEntryProvider.setResult(
+                        resultCode ?: Activity.RESULT_CANCELED,
+                        Intent().apply {
+                            if (resultCode == Activity.RESULT_OK) {
+                                putExtra(MainIntent.EXTRA_BOOK_DELETED, true)
+                            }
+                        },
+                    )
+                    this@mainEntryProvider.finish()
+                    true
+                } else {
+                    val popped = MainNavigator.navigateBack(
+                        this@mainEntryProvider,
+                        backStack,
+                        navRouteTracker,
+                        fromRoute = route,
+                    )
+                    if (popped) {
+                        if (parent is MainRouteReadBook) {
+                            navRouteTracker.reportBookInfoResult(
+                                parent,
+                                resultCode == Activity.RESULT_OK
+                            )
+                        } else if (parent is MainRouteReadManga && resultCode == Activity.RESULT_OK) {
+                            navRouteTracker.reportBookPageResult(parent, BookPageResult.BookDeleted)
+                        }
                     }
+                    popped
                 }
-                popped
             },
             onOpenSearch = { keyword ->
                 onNavigateToRoute(MainRouteSearch(key = keyword))
@@ -1538,15 +1633,19 @@ fun MainActivity.mainEntryProvider(
                 onNavigateToRoute(MainRouteSettingsPrivate)
             },
             onOpenReader = { bookUrl, inBookshelf, chapterChanged ->
-                onNavigateToRoute(
-                    MainRouteReadBook(
-                        bookUrl = bookUrl,
-                        inBookshelf = inBookshelf,
-                        chapterChanged = chapterChanged,
-                        // 与详情页封面登记在同一个 key 上，封面才能从详情页继续飞进阅读页。
-                        sharedCoverKey = route.sharedCoverKey ?: bookCoverSharedElementKey(bookUrl),
+                if (returnToExistingReader) {
+                    finishReturningToExistingReader(bookUrl, chapterChanged)
+                } else {
+                    onNavigateToRoute(
+                        MainRouteReadBook(
+                            bookUrl = bookUrl,
+                            inBookshelf = inBookshelf,
+                            chapterChanged = chapterChanged,
+                            // 与详情页封面登记在同一个 key 上，封面才能从详情页继续飞进阅读页。
+                            sharedCoverKey = route.sharedCoverKey ?: bookCoverSharedElementKey(bookUrl),
+                        )
                     )
-                )
+                }
             },
             onOpenRecoveredChapter = {
                 onNavigateToRoute(MainRouteReadBook(
@@ -1555,15 +1654,19 @@ fun MainActivity.mainEntryProvider(
                 ))
             },
             onOpenMangaReader = { bookUrl, inBookshelf, chapterChanged ->
-                onNavigateToRoute(
-                    MainRouteReadManga(
-                        bookUrl = bookUrl,
-                        inBookshelf = inBookshelf,
-                        chapterChanged = chapterChanged,
-                        openRequestId = System.nanoTime(),
-                        sharedCoverKey = route.sharedCoverKey ?: bookCoverSharedElementKey(bookUrl),
+                if (returnToExistingReader) {
+                    finishReturningToExistingReader(bookUrl, chapterChanged)
+                } else {
+                    onNavigateToRoute(
+                        MainRouteReadManga(
+                            bookUrl = bookUrl,
+                            inBookshelf = inBookshelf,
+                            chapterChanged = chapterChanged,
+                            openRequestId = System.nanoTime(),
+                            sharedCoverKey = route.sharedCoverKey ?: bookCoverSharedElementKey(bookUrl),
+                        )
                     )
-                )
+                }
             },
             onOpenAudioPlay = { bookUrl, inBookshelf ->
                 onNavigateToRoute(
@@ -1974,6 +2077,142 @@ fun MainActivity.mainEntryProvider(
 
     entry<MainRouteThirdPartyLicenses> {
         ThirdPartyLicensesScreen(onBack = { onNavigateBack() })
+    }
+}
+
+/**
+ * 独立 Activity 版有声书播放页：不做胶囊形变，页面本身由系统 Activity 窗口转场打开/关闭。
+ * 其余播放会话注册、换源、登录、返回时结束回调沿用原浮层逻辑。
+ */
+@Composable
+internal fun MainActivity.AudioPlayDestinationContent(
+    route: MainRouteAudioPlay,
+    onExit: () -> Unit,
+) {
+    val bookUrl = route.bookUrl.orEmpty()
+    val inBookshelf = route.inBookshelf
+    val audioPlayViewModel = koinViewModel<AudioPlayViewModel>(
+        key = "AudioPlay:$bookUrl",
+    )
+    val uiState by audioPlayViewModel.uiState.collectAsStateWithLifecycle()
+    var showAudioChangeSource by remember { mutableStateOf(false) }
+    val sourceEditResult = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (it.resultCode == Activity.RESULT_OK) {
+            audioPlayViewModel.onIntent(AudioPlayIntent.SourceEdited)
+        }
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    fun copyAudioPlayUrl() {
+        AudioPlay.book?.let {
+            SourceCallBack.callBackBtn(
+                this@AudioPlayDestinationContent,
+                SourceCallBack.CLICK_COPY_PLAY_URL,
+                AudioPlay.bookSource,
+                it,
+                AudioPlay.durChapter,
+                BookType.audio,
+                result = AudioPlayService.url,
+            ) {
+                sendToClip(AudioPlayService.url)
+            }
+        }
+    }
+
+    fun finishAudioPlay() {
+        if (AudioPlay.inBookshelf) {
+            SourceCallBack.callBackBook(
+                SourceCallBack.END_READ,
+                AudioPlay.bookSource,
+                AudioPlay.book,
+                AudioPlay.durChapter
+            )
+        }
+        onExit()
+    }
+
+    LaunchedEffect(bookUrl, inBookshelf, audioPlayViewModel) {
+        audioPlayViewModel.onIntent(
+            AudioPlayIntent.Init(bookUrl, inBookshelf)
+        )
+    }
+    LaunchedEffect(Unit) {
+        this@AudioPlayDestinationContent.toggleSystemBar(true)
+    }
+    DisposableEffect(audioPlayViewModel, lifecycleOwner) {
+        MainActivity.hasActiveAudioPlayRoute = true
+        this@AudioPlayDestinationContent.activeAudioPlayViewModel = audioPlayViewModel
+        AudioPlay.register(this@AudioPlayDestinationContent)
+        audioDestinationBackHandler = { finishAudioPlay() }
+        onDispose {
+            AudioPlay.unregister(this@AudioPlayDestinationContent)
+            if (this@AudioPlayDestinationContent.activeAudioPlayViewModel === audioPlayViewModel) {
+                this@AudioPlayDestinationContent.activeAudioPlayViewModel = null
+            }
+            if (this@AudioPlayDestinationContent.audioDestinationBackHandler != null) {
+                this@AudioPlayDestinationContent.audioDestinationBackHandler = null
+            }
+            MainActivity.hasActiveAudioPlayRoute = false
+        }
+    }
+    LaunchedEffect(audioPlayViewModel, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            audioPlayViewModel.effects.collectLatest { effect ->
+                when (effect) {
+                    is AudioPlayEffect.OpenChangeSource -> showAudioChangeSource = true
+
+                    is AudioPlayEffect.OpenLogin -> this@AudioPlayDestinationContent.startActivity(
+                        MainActivity.createSourceLoginIntent(
+                            this@AudioPlayDestinationContent,
+                            SourceLoginType.BookSource,
+                            effect.sourceUrl
+                        )
+                    )
+
+                    AudioPlayEffect.CopyPlayUrl -> copyAudioPlayUrl()
+                    is AudioPlayEffect.OpenEditSource -> sourceEditResult.launch(
+                        MainActivity.createBookSourceEditIntent(
+                            this@AudioPlayDestinationContent,
+                            effect.sourceUrl
+                        )
+                    )
+
+                    is AudioPlayEffect.ShowToast -> toastOnUi(effect.message)
+                    is AudioPlayEffect.OpenBookReader -> {
+                        this@AudioPlayDestinationContent.startActivity(
+                            MainActivity.createReadBookIntent(
+                                this@AudioPlayDestinationContent,
+                                effect.bookUrl
+                            )
+                        )
+                        onExit()
+                    }
+
+                    AudioPlayEffect.Finish -> finishAudioPlay()
+                }
+            }
+        }
+    }
+    AudioPlayScreenContent(
+        state = uiState,
+        onIntent = audioPlayViewModel::onIntent,
+        onBack = ::finishAudioPlay,
+    )
+    val audioBook = AudioPlay.book
+    if (showAudioChangeSource && audioBook != null) {
+        ChangeSourceSheet(
+            show = true,
+            oldBook = audioBook,
+            onDismissRequest = { showAudioChangeSource = false },
+            onReplace = { source, book, toc, _ ->
+                audioPlayViewModel.changeTo(source, book, toc)
+            },
+            onAddAsNew = { book, toc ->
+                audioPlayViewModel.addToBookshelf(book, toc)
+            },
+        )
     }
 }
 

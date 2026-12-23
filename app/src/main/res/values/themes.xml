@@ -23,6 +23,9 @@
         <item name="postSplashScreenTheme">@style/Base.AppTheme</item>
     </style>
 
+    <!-- 重页面独立 Activity：不声明任何自定义窗口转场，交由系统默认 Activity 动画，对齐阅读 X -->
+    <style name="Theme.App.Destination" parent="Base.AppTheme" />
+
     <style name="ThemeOverlay.WhiteBackground" parent="">
         <item name="colorOnPrimary">@color/wh_theme_onPrimary</item>
         <item name="colorOnSecondary">@color/wh_theme_onSecondary</item>

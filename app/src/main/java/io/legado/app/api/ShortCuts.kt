@@ -35,6 +35,8 @@ object ShortCuts {
         }
         val readBookIntent = MainActivity.createReadBookIntent(context).apply {
             action = Intent.ACTION_VIEW
+            // 快捷方式用 startActivities 依次拉起主页和阅读页，单个 Intent 不能带 NEW_TASK。
+            flags = flags and Intent.FLAG_ACTIVITY_NEW_TASK.inv()
         }
         return ShortcutInfoCompat.Builder(context, "lastRead")
             .setShortLabel(context.getString(R.string.last_read))
