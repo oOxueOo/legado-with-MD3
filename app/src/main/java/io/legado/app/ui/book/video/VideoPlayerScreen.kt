@@ -558,6 +558,7 @@ fun VideoPlayerScreen(
                         .fillMaxWidth()
                         .weight(1f),
                     state = state,
+                    fallbackBookUrl = bookUrl.orEmpty(),
                     onIntent = viewModel::onIntent,
                 )
             }
@@ -845,6 +846,7 @@ private fun PlayerResizeHandle(
 private fun VideoBottomPanel(
     modifier: Modifier,
     state: VideoPlayerUiState,
+    fallbackBookUrl: String = "",
     onIntent: (VideoPlayerIntent) -> Unit,
 ) {
     val context = LocalContext.current
@@ -859,7 +861,7 @@ private fun VideoBottomPanel(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            BookHeader(state, fallbackBookUrl = bookUrl.orEmpty())
+            BookHeader(state, fallbackBookUrl = fallbackBookUrl)
             Spacer(Modifier.height(16.dp))
             AppText(
                 text = stringResource(R.string.book_intro),
