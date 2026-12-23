@@ -222,11 +222,34 @@ private fun contentPageEntryMetadata(predictiveBackEnabled: Boolean) = metadata 
     }
 }
 
-private fun readerEntryMetadata(predictiveBackEnabled: Boolean) =
-    contentPageEntryMetadata(predictiveBackEnabled)
+/** 小说/视频进入不做整页动画，避免重首帧初始化与整页透明层叠在一起；退出保留轻淡出。 */
+private fun instantEnterEntryMetadata(predictiveBackEnabled: Boolean) = metadata {
+    put(NavDisplay.TransitionKey) { EnterTransition.None togetherWith ExitTransition.None }
+    put(NavDisplay.PopTransitionKey) { contentPageTransform(forward = false) }
+    if (predictiveBackEnabled) {
+        put(NavDisplay.PredictivePopTransitionKey) { _ -> contentPageTransform(forward = false) }
+    }
+}
 
-private fun bookInfoEntryMetadata(predictiveBackEnabled: Boolean) =
-    contentPageEntryMetadata(predictiveBackEnabled)
+private fun readerEntryMetadata(predictiveBackEnabled: Boolean) =
+    instantEnterEntryMetadata(predictiveBackEnabled)
+
+private fun bookInfoEntryMetadata(predictiveBackEnabled: Boolean) = metadata {
+    val transform = { forward: Boolean ->
+        contentPageTransform(
+            forward = forward,
+            enterMillis = BookInfoEnterMillis,
+            enterFadeMillis = BookInfoEnterFadeMillis,
+            exitMillis = BookInfoExitMillis,
+            exitFadeMillis = BookInfoExitFadeMillis,
+        )
+    }
+    put(NavDisplay.TransitionKey) { transform(true) }
+    put(NavDisplay.PopTransitionKey) { transform(false) }
+    if (predictiveBackEnabled) {
+        put(NavDisplay.PredictivePopTransitionKey) { _ -> transform(false) }
+    }
+}
 
 /** Keep parent overlays composed while the destination owns its presentation. */
 private fun modalOverlayEntryMetadata(): Map<String, Any> =
@@ -1224,7 +1247,7 @@ fun MainActivity.mainEntryProvider(
     }
 
     entry<MainRouteVideoPlay>(
-        metadata = contentPageEntryMetadata(configuration.appShell.predictiveBackEnabled)
+        metadata = instantEnterEntryMetadata(configuration.appShell.predictiveBackEnabled)
     ) { route ->
         val bookUrl = route.bookUrl
         val rssArticle = route.rssLink?.let { link ->
@@ -1628,9 +1651,10 @@ fun MainActivity.mainEntryProvider(
             onOpenEventList = { bookUrl ->
                 onNavigateToRoute(MainRouteBookEventList(bookUrl))
             },
-            sharedTransitionScope = sharedTransitionScope,
+            // 详情页按方案 A：彻底不走共享元素缩放，只保留普通横向淡入淡出。
+            sharedTransitionScope = null,
             animatedVisibilityScope = LocalNavAnimatedContentScope.current,
-            sharedCoverKey = route.sharedCoverKey ?: bookCoverSharedElementKey(route.bookUrl),
+            sharedCoverKey = null,
         )
     }
 

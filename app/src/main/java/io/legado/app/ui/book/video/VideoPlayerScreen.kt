@@ -351,7 +351,8 @@ fun VideoPlayerScreen(
             requestFullscreen(false)
         } else {
             controlsVisible = false
-            // 画面不用提前摘：PlayerView 走的是 TextureView，跟 Compose 的转场一起退。
+            // TextureView 在 Compose 整页淡出里不稳定，退出先隐藏画面，避免最后整块消失。
+            playerViewRef?.visibility = View.INVISIBLE
             // 无条件还原方向：state.isFullscreen 和窗口方向是两条异步链路，
             // 「退出全屏的旋转还没落地就点返回」时状态已是 false 而窗口仍是横屏，
             // 页面一 pop，上一页就按横屏布局渲染一帧。

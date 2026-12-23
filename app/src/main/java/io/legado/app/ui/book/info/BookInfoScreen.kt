@@ -22,6 +22,7 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -126,6 +127,7 @@ import io.legado.app.help.coil.CoverExtras
 import io.legado.app.help.http.handleRenderProcessGone
 import io.legado.app.help.webView.WebJsExtensions
 import io.legado.app.ui.association.OnLineImportActivity
+import io.legado.app.ui.main.BookInfoEnterMillis
 import io.legado.app.ui.main.homepage.modules.BannerModule
 import io.legado.app.ui.theme.ComposeEngine
 import io.legado.app.ui.theme.LegadoTheme
@@ -209,22 +211,29 @@ fun BookInfoScreen(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     sharedCoverKey: String? = null,
 ) {
-    val waitForSharedTransition = sharedCoverKey != null && animatedVisibilityScope != null
+    val waitForSharedTransition = animatedVisibilityScope != null || sharedCoverKey != null
     val transition = animatedVisibilityScope?.transition
     val transitionSettled = transition?.let {
         it.currentState == EnterExitState.Visible &&
                 it.targetState == EnterExitState.Visible &&
                 !it.isRunning
     } == true
-    val sharedTransitionFinished = !waitForSharedTransition || transitionSettled
+    // 详情页横向淡入期间保持清晰背景 + 默认主题，落稳后再启用封面取色和 24dp 模糊，
+    // 避免转场每一帧都重算全屏模糊。
+    var enterWindowSettled by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(BookInfoEnterMillis.toLong())
+        enterWindowSettled = true
+    }
+    val sharedTransitionFinished = enterWindowSettled &&
+            (!waitForSharedTransition || transitionSettled)
     var canApplyCoverTheme by remember(
         sharedCoverKey,
-        state.book?.bookUrl,
         waitForSharedTransition,
     ) {
-        mutableStateOf(!waitForSharedTransition)
+        mutableStateOf(false)
     }
-    LaunchedEffect(sharedTransitionFinished) {
+    LaunchedEffect(sharedTransitionFinished, state.book?.bookUrl) {
         if (sharedTransitionFinished) {
             canApplyCoverTheme = true
         }
@@ -272,7 +281,10 @@ fun BookInfoScreen(
             backdropStyle = backdropStyle,
             usesDefaultCover = usesDefaultCover,
             isEInkTheme = isEInkTheme,
-            backdropBlurVisible = sharedTransitionFinished,
+            // 退出转场开始即关闭 24dp 静态模糊，整页横向淡出只保留清晰背景。
+            backdropBlurVisible = sharedTransitionFinished && (transition == null ||
+                    (transition.currentState == EnterExitState.Visible &&
+                            transition.targetState == EnterExitState.Visible)),
             onOpenExplore = onOpenExplore,
             onNetworkCoverLoadError = { failedCoverPath ->
                 if (failedCoverPath == state.book?.coverPath) {
@@ -1200,7 +1212,8 @@ private fun BookInfoBackdrop(
     val blurTarget = if (blurVisible) 1f else 0f
     val blurAlpha = animateFloatAsState(
         targetValue = blurTarget,
-        animationSpec = tween(durationMillis = if (blurTarget > 0f) 420 else 160),
+        // 落稳后直接切到静态模糊，退出开始直接关掉，避免双层全屏图叠着渐变更耗时。
+        animationSpec = snap(),
         label = "book-info-backdrop-blur",
     )
     val showSharpLayer by remember(blurAlpha) {

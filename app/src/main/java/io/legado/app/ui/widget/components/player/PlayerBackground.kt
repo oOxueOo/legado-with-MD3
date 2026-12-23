@@ -1,6 +1,7 @@
 package io.legado.app.ui.widget.components.player
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -51,19 +52,24 @@ fun PlayerBackground(
     val morph = LocalReadAloudMorph.current
     val morphSettled by remember(morph) {
         derivedStateOf {
-            morph == null || (morph.expanded && !morph.dragging)
+            morph == null || (morph.expanded && !morph.dragging && !morph.transitionRunning)
         }
     }
     val blurTarget = if (blurFadeEnabled && morphSettled) 1f else 0f
     val blurAlpha = animateFloatAsState(
         targetValue = blurTarget,
-        animationSpec = tween(
-            durationMillis = if (blurTarget > 0f) {
-                PLAYER_BG_BLUR_FADE_IN_MS
-            } else {
-                PLAYER_BG_BLUR_FADE_OUT_MS
-            }
-        ),
+        // 播放页转场期间直接开关静态模糊，不再叠 420ms 模糊渐入/160ms 渐出。
+        animationSpec = if (morph != null) {
+            snap()
+        } else {
+            tween(
+                durationMillis = if (blurTarget > 0f) {
+                    PLAYER_BG_BLUR_FADE_IN_MS
+                } else {
+                    PLAYER_BG_BLUR_FADE_OUT_MS
+                }
+            )
+        },
         label = "player-bg-blur-alpha",
     )
     val showSharpLayer by remember(blurAlpha) {

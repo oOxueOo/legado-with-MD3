@@ -2,7 +2,6 @@ package io.legado.app.ui.book.readaloud.morph
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
@@ -110,6 +109,9 @@ class ReadAloudMorphState(
      * 否则闸门会把宿主自身的拖拽也吞掉，手势直接失效。
      */
     var dragging by mutableStateOf(false)
+
+    /** 横向滑入/滑出转场进行中：期间关闭播放页全屏模糊，避免整页模糊叠加转场。 */
+    var transitionRunning by mutableStateOf(false)
 
     /** 播放面是否已完全展开（也是「内容可交互」的判据）。 */
     val expanded: Boolean get() = progress.value >= 1f
@@ -268,37 +270,7 @@ class ReadAloudMorphState(
     fun dragRangePx(): Float =
         (screenBounds.height * 0.45f).coerceAtLeast(with(density) { 120.dp.toPx() })
 
-    /**
-     * 展开/收起动画。收起时会先把进度归零，由调用方在动画结束后真正关闭播放页。
-     *
-     * [initialVelocity] 是拖动手势结束时的进度速度（进度/秒），交给弹簧承接。
-     * 不传就会在手指抬起处「顿一下」再重新起步，这是拖动收起最明显的生硬感来源。
-     */
-    suspend fun animateTo(target: Float, initialVelocity: Float = 0f) {
-        // 兜底：万一拖动手势没走到 end/cancel（例如中途被取消），别让内容层一直放行触摸。
-        dragging = false
-        val clamped = target.coerceIn(0f, 1f)
-        val velocity =
-            if (initialVelocity == 0f && progress.isRunning) progress.velocity else initialVelocity
-        progress.animateTo(
-            targetValue = clamped,
-            // 所有入口共用同一动力学，避免 tween 与弹簧切换时节奏断裂。
-            // 两端高精度收敛，沿用当前速度处理动画中断与手势接管。
-            animationSpec = SETTLE_SPEC,
-            initialVelocity = computeMorphSettleVelocity(progress.value, clamped, velocity),
-        )
-        // 弹簧可能有微小残差，收尾对齐，保证 [expanded] 与内容可见度判定稳定。
-        progress.snapTo(clamped)
-        fadeOnlyOpening = false
-    }
 
-    private companion object {
-        /** 临界阻尼，手势结算两端保持相同手感。 */
-        // 默认 0.01 的残差在封面横向路径上仍可达数像素，不能直接当作到位。
-        val SETTLE_SPEC =
-            spring<Float>(dampingRatio = 1f, stiffness = 260f, visibilityThreshold = 0.0001f)
-
-    }
 }
 
 /** 胶囊/播放页两侧通过它上报锚点、读取形变进度。 */

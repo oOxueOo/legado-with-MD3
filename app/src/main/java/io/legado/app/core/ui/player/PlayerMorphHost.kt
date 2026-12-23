@@ -136,18 +136,25 @@ fun PlayerMorphHost(
             closeStarted = false
             morph.dragging = false
             morph.useFadeOnlyOpening()
+            // 打开直接到位，不再跑一遍形变弹簧；横向淡入期间也不启全屏模糊。
+            morph.transitionRunning = true
+            morph.progress.snapTo(1f)
             visibilityState.targetState = true
-            morph.animateTo(1f)
         } else {
+            // 退出先关模糊，再播横向淡出。
+            morph.transitionRunning = true
             visibilityState.targetState = false
         }
     }
 
     LaunchedEffect(visibilityState.isIdle, visibilityState.currentState) {
-        if (visibilityState.isIdle && !visibilityState.currentState && morph.progress.value > 0f) {
-            morph.dragging = false
-            morph.progress.snapTo(0f)
-            currentExitSettled?.invoke()
+        if (visibilityState.isIdle) {
+            morph.transitionRunning = false
+            if (!visibilityState.currentState && morph.progress.value > 0f) {
+                morph.dragging = false
+                morph.progress.snapTo(0f)
+                currentExitSettled?.invoke()
+            }
         }
     }
 

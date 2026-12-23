@@ -20,6 +20,7 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -249,7 +250,13 @@ fun ReadBookRouteScreen(
 
     val requestClose: () -> Unit = {
         if (!isDismissed) {
-            viewModel.onIntent(ReadBookIntent.CloseReadBook())
+            if (state.inBookshelf) {
+                // 书架内正常返回：先同步收尾朗读等状态，再立即退栈，不等 ViewModel 回调。
+                viewModel.onIntent(ReadBookIntent.CloseReadBook())
+                performExit()
+            } else {
+                viewModel.onIntent(ReadBookIntent.CloseReadBook())
+            }
         }
     }
 
@@ -710,14 +717,14 @@ fun ReadBookRouteScreen(
                     backgroundImage = readerBackgroundImage,
                     backgroundImageAlpha = readerBackgroundAlpha(state.styleConfig.bgAlpha),
                     modifier = Modifier.fillMaxSize(),
-                    animateAppearance = true,
+                    animateAppearance = false,
                 )
                 ReaderPerfTrace.marker("compose.background.end")
             }
             AnimatedVisibility(
                 visible = readerCanvasVisible,
-                enter = fadeIn(animationSpec = tween(180)),
-                exit = fadeOut(animationSpec = tween(450)),
+                enter = EnterTransition.None,
+                exit = fadeOut(animationSpec = tween(180)),
             ) {
                 ReaderPerfTrace.marker("compose.canvas.begin")
                 ReaderCanvasSurface(

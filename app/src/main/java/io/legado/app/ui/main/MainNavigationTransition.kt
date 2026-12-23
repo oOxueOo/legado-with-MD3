@@ -128,36 +128,49 @@ private fun scaleTransform(direction: Int, swipeEdge: Int?): ContentTransform {
 
 
 /** 详情页、小说/漫画阅读页、视频播放页与普通二级页统一使用的横向轻滑淡入淡出。 */
-internal const val ContentPageEnterMillis = 420
-internal const val ContentPageEnterFadeMillis = 320
-internal const val ContentPageExitMillis = 380
-internal const val ContentPageExitFadeMillis = 300
+internal const val ContentPageEnterMillis = 260
+internal const val ContentPageEnterFadeMillis = 220
+internal const val ContentPageExitMillis = 260
+internal const val ContentPageExitFadeMillis = 240
+
+internal const val ContentPageSlideDivisor = 8
+
+/** 详情页保持更从容的淡入淡出节奏，避免和内容页一样短到看不清。 */
+internal const val BookInfoEnterMillis = 320
+internal const val BookInfoEnterFadeMillis = 280
+internal const val BookInfoExitMillis = 300
+internal const val BookInfoExitFadeMillis = 280
 
 internal fun contentPageTransform(
     forward: Boolean,
     direction: Int = 1,
+    enterMillis: Int = ContentPageEnterMillis,
+    enterFadeMillis: Int = ContentPageEnterFadeMillis,
+    exitMillis: Int = ContentPageExitMillis,
+    exitFadeMillis: Int = ContentPageExitFadeMillis,
+    slideDivisor: Int = ContentPageSlideDivisor,
 ): ContentTransform {
     val enterOffset: (Int) -> Int = if (forward) {
-        { fullWidth -> direction * fullWidth / 5 }
+        { fullWidth -> direction * fullWidth / slideDivisor }
     } else {
-        { fullWidth -> -direction * fullWidth / 4 }
+        { fullWidth -> -direction * fullWidth / slideDivisor }
     }
     val exitOffset: (Int) -> Int = if (forward) {
-        { fullWidth -> -direction * fullWidth / 4 }
+        { fullWidth -> -direction * fullWidth / slideDivisor }
     } else {
-        { fullWidth -> direction * fullWidth / 4 }
+        { fullWidth -> direction * fullWidth / slideDivisor }
     }
     val enter = slideInHorizontally(
-        animationSpec = tween(ContentPageEnterMillis, easing = FastOutSlowInEasing),
+        animationSpec = tween(enterMillis, easing = FastOutSlowInEasing),
         initialOffsetX = enterOffset,
     ) + fadeIn(
-        animationSpec = tween(ContentPageEnterFadeMillis, easing = LinearOutSlowInEasing),
+        animationSpec = tween(enterFadeMillis, easing = LinearOutSlowInEasing),
     )
     val exit = slideOutHorizontally(
-        animationSpec = tween(ContentPageExitMillis, easing = FastOutSlowInEasing),
+        animationSpec = tween(exitMillis, easing = FastOutSlowInEasing),
         targetOffsetX = exitOffset,
     ) + fadeOut(
-        animationSpec = tween(ContentPageExitFadeMillis, easing = LinearOutSlowInEasing),
+        animationSpec = tween(exitFadeMillis, easing = LinearOutSlowInEasing),
     )
     return enter togetherWith exit
 }

@@ -1,7 +1,6 @@
 package io.legado.app.ui.main
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -16,7 +15,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -29,12 +27,10 @@ import io.legado.app.ui.theme.StartupThemeCache
 import io.legado.app.ui.theme.StartupWelcomeRenderer
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /**
  * 冷启动欢迎页：与 Activity 首个窗口帧的 StartupWelcomeDrawable 共用同一绘制器，
- * 背景静止，前景（阅己 + 书本图标 + 两行副标题）在 0.9 秒内轻微放大 1.0 → 1.04，
- * 总停留约 1.2 秒后随主界面首帧淡出。
+ * 欢迎页静止显示约 0.95 秒后随主界面首帧淡出，不做放大/缩放动画。
  */
 @Composable
 internal fun StartupOverlayHost(
@@ -44,30 +40,18 @@ internal fun StartupOverlayHost(
     var visible by remember { mutableStateOf(showInitially) }
     if (!visible) return
 
-    val scaleProgress = remember { Animatable(0f) }
     val alpha = remember { Animatable(1f) }
     LaunchedEffect(Unit) {
         try {
             coroutineScope {
-                launch {
-                    scaleProgress.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(
-                            durationMillis = 900,
-                            easing = FastOutSlowInEasing,
-                        ),
-                    )
-                }
-                launch {
-                    delay(950L)
-                    alpha.animateTo(
-                        targetValue = 0f,
-                        animationSpec = tween(
-                            durationMillis = 250,
-                            easing = LinearOutSlowInEasing,
-                        ),
-                    )
-                }
+                delay(950L)
+                alpha.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(
+                        durationMillis = 250,
+                        easing = LinearOutSlowInEasing,
+                    ),
+                )
             }
         } finally {
             visible = false
@@ -89,7 +73,6 @@ internal fun StartupOverlayHost(
     val renderer = remember(primary) {
         StartupWelcomeRenderer(context, primary.toArgb())
     }
-    val foregroundScale = 1f + 0.04f * scaleProgress.value
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -104,15 +87,7 @@ internal fun StartupOverlayHost(
                 }
             },
     ) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = foregroundScale
-                    scaleY = foregroundScale
-                    transformOrigin = TransformOrigin(0.5f, 0.46f)
-                },
-        ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
             drawIntoCanvas { canvas ->
                 renderer.drawForeground(canvas.nativeCanvas, size.width, size.height)
             }
