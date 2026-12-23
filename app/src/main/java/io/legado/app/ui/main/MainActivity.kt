@@ -13,14 +13,8 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -43,7 +37,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,10 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -564,13 +554,9 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
         )
     }
 
-    @OptIn(ExperimentalSharedTransitionApi::class)
     @Composable
     override fun Content() {
         val configuration = LocalAppUiConfiguration.current
-        val navigationAnimationStyle = configuration.appShell.navigationAnimationStyle
-        val navigationAnimationEnabled = configuration.appShell.navigationAnimationEnabled
-        val navigationLayoutDirection = LocalLayoutDirection.current
         // 冷启动先只画欢迎页：主页与 NavDisplay 延迟到欢迎页首帧之后再组合，
         // 避免整棵重页面的首帧组合把系统启动窗的纯色背景拖长。
         var startupContentReady by remember { mutableStateOf(!startupOverlayPending) }
@@ -580,8 +566,6 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
                 startupContentReady = true
             }
         }
-        val navigationDisplayLeft = remember { mutableFloatStateOf(0f) }
-        val navigationSceneDecorators = remember { listOf(NavigationPageSceneDecorator(navigationDisplayLeft)) }
         val predictiveBackEnabled by rememberUpdatedState(configuration.appShell.predictiveBackEnabled)
         val tabletInterface = configuration.appShell.tabletInterface
         val defaultToReadFlow = remember(otherSettingsGateway) {
@@ -933,7 +917,6 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
         }
         Box(modifier = Modifier.fillMaxSize()) {
         if (startupContentReady) {
-        SharedTransitionLayout {
             // 启动验证做成单独的 screen：门槛未过时完全不组合应用界面，
             // 因此验证页背后看不到书架/阅读界面，也没有可交互的入口
             PrivateAppStartGate {
@@ -944,15 +927,8 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
                             .playerUnderlaySemantics(playerVisible || morphPresent)
                     ) {
                         NavDisplay(
-                            modifier = adaptiveDisplayModifier.onGloballyPositioned {
-                                navigationDisplayLeft.floatValue = it.positionInRoot().x
-                            },
+                            modifier = adaptiveDisplayModifier,
                             backStack = backStack,
-                            // 交给 nav3 装上 SharedEntryInSceneNavEntryDecorator：这是跨 scene 保持
-                            // 共享元素登记的官方机制。少了它，书架 scene 一被销毁封面的登记就没了——
-                            // 打开书后「马上返回」还有封面转场、'待一会儿再返回'会退化成
-                            // 普通淡入淡出。
-                            sharedTransitionScope = this@SharedTransitionLayout,
                             entryDecorators = listOf(
                                 rememberSaveableStateHolderNavEntryDecorator(),
                                 rememberViewModelStoreNavEntryDecorator(),
@@ -979,66 +955,17 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
                                 },
                                 SinglePaneSceneStrategy(),
                             ),
-                            sceneDecoratorStrategies = navigationSceneDecorators,
-                            transitionSpec = {
-                                navigationPreset(
-                                    navigationAnimationStyle,
-                                    true,
-                                    navigationLayoutDirection,
-                                    enabled = navigationAnimationEnabled,
-                                ) ?: if (targetState is ListDetailScene) {
-                                    // 双栏自己演形变：左栏从占满窗口收到窗格宽度、右栏从右侧滑进来。
-                                    // 场景级再滑一次会让左栏里的首页跟着从头滑入，看起来像换了页面。
-                                    EnterTransition.None togetherWith ExitTransition.None
-                                } else {
-                                    contentPageTransform(
-                                        forward = true,
-                                        direction = if (navigationLayoutDirection == LayoutDirection.Rtl) -1 else 1,
-                                    )
-                                }
-                            },
-                            popTransitionSpec = {
-                                navigationPreset(
-                                    navigationAnimationStyle,
-                                    false,
-                                    navigationLayoutDirection,
-                                    enabled = navigationAnimationEnabled,
-                                ) ?: if (initialState is ListDetailScene) {
-                                    // 返回时双栏要做「右栏滑出、左栏回满」的收拢动画，所以离场场景
-                                    // 必须活到动画结束；淡出叠加在收拢之上，下方已经恢复成单栏的同一页面。
-                                    EnterTransition.None togetherWith
-                                            fadeOut(
-                                                animationSpec = tween(
-                                                    durationMillis = NAV_SLIDE_DURATION_MILLIS,
-                                                    easing = LinearOutSlowInEasing
-                                                )
-                                            )
-                                } else {
-                                    contentPageTransform(
-                                        forward = false,
-                                        direction = if (navigationLayoutDirection == LayoutDirection.Rtl) -1 else 1,
-                                    )
-                                }
-                            },
-                            predictivePopTransitionSpec = { swipeEdge ->
-                                navigationPreset(
-                                    navigationAnimationStyle,
-                                    false,
-                                    navigationLayoutDirection,
-                                    swipeEdge,
-                                    enabled = navigationAnimationEnabled,
-                                ) ?: contentPageTransform(
-                                    forward = false,
-                                    direction = if (navigationLayoutDirection == LayoutDirection.Rtl) -1 else 1,
-                                )
-                            },
+                            // 所有单栏页面共用同一条最简淡入淡出；双栏场景仍由场景自身处理。
+                            transitionSpec = { simplePageFadeTransform() },
+                            popTransitionSpec = { simplePageFadeTransform() },
+                            predictivePopTransitionSpec = { simplePageFadeTransform() },
                             onBack = handleActivityBack,
                             entryProvider = mainEntryProvider(
                                 backStack = backStack,
                                 configuration = configuration,
                                 showMangaUi = mangaSettings.showMangaUi,
                                 useRail = useRail,
-                                sharedTransitionScope = this@SharedTransitionLayout,
+                                sharedTransitionScope = null,
                                 panesEnabled = listDetailEnabled,
                                 onNavigationRailWidthChanged = { navigationRailWidth = it },
                                 navigateToRoute = { route ->
@@ -1215,7 +1142,6 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
                     }
                 }
             }
-        }
         }
         TextSheetHost()
         StartupOverlayHost(

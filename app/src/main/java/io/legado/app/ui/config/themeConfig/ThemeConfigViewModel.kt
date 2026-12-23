@@ -97,17 +97,11 @@ class ThemeConfigViewModel(
             is ThemeConfigIntent.SetEInkGlobalMode -> updateAppShell {
                 it.copy(eInkGlobalMode = intent.enabled)
             }
-            is ThemeConfigIntent.SetNavigationAnimationStyle -> updateAppShell {
-                it.copy(navigationAnimationStyle = intent.style)
-            }
             is ThemeConfigIntent.SetTextAnimationLevel -> updateAppShell {
                 it.copy(textAnimationLevel = intent.level)
             }
             is ThemeConfigIntent.SetPredictiveBackEnabled -> updateAppShell {
                 it.copy(predictiveBackEnabled = intent.enabled)
-            }
-            is ThemeConfigIntent.SetReaderSharedElementEnabled -> updateAppShell {
-                it.copy(readerSharedElementEnabled = intent.enabled)
             }
             is ThemeConfigIntent.SetFontScale -> updateAppShell {
                 it.copy(fontScale = intent.value)

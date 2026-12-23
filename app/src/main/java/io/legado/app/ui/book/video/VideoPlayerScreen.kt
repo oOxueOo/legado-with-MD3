@@ -343,7 +343,6 @@ fun VideoPlayerScreen(
         requestFullscreen(false)
     }
 
-    // 退出前先摘画面：SurfaceView 不参与 Compose 的淡出，不摘会压在上一页上。
     // 左上角箭头与系统返回键保持同一语义：全屏时先退全屏，再按一次才离开播放页；
     // 否则横屏下点一次就直接出栈，页面没了而窗口还停在 SENSOR_LANDSCAPE。
     val exitPlayer = {
@@ -351,8 +350,7 @@ fun VideoPlayerScreen(
             requestFullscreen(false)
         } else {
             controlsVisible = false
-            // TextureView 在 Compose 整页淡出里不稳定，退出先隐藏画面，避免最后整块消失。
-            playerViewRef?.visibility = View.INVISIBLE
+            // 退出前不提前隐藏画面，交给整页淡出完整显示到动画结束。
             // 无条件还原方向：state.isFullscreen 和窗口方向是两条异步链路，
             // 「退出全屏的旋转还没落地就点返回」时状态已是 false 而窗口仍是横屏，
             // 页面一 pop，上一页就按横屏布局渲染一帧。

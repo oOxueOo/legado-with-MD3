@@ -62,7 +62,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.constraintlayout.compose.ConstraintLayout
 import io.legado.app.R
-import io.legado.app.domain.model.settings.NavigationAnimationStyle
 import io.legado.app.domain.model.settings.TextAnimationLevel
 import io.legado.app.domain.model.settings.ThemeSettings
 import io.legado.app.domain.model.settings.isEyeProtectionConfigured
@@ -458,26 +457,6 @@ fun ThemeConfigScreen(
                             onValueChange = { onIntent(ThemeConfigIntent.SetMultiPaneMode(it)) },
                         )
                     }
-                    SearchableSetting("theme.navigation_animation") {
-                        val styles = NavigationAnimationStyle.entries
-                        DropdownListSettingItem(
-                            title = stringResource(R.string.navigation_animation),
-                            selectedValue = appShell.navigationAnimationStyle.storedValue,
-                            displayEntries = styles.map { style ->
-                                when (style) {
-                                    NavigationAnimationStyle.Default -> stringResource(R.string.text_default)
-                                    NavigationAnimationStyle.Miuix -> "Miuix"
-                                    NavigationAnimationStyle.Scale -> stringResource(R.string.navigation_animation_scale)
-                                }
-                            }.toTypedArray(),
-                            entryValues = styles.map { it.storedValue }.toTypedArray(),
-                            onValueChange = {
-                                onIntent(ThemeConfigIntent.SetNavigationAnimationStyle(
-                                    NavigationAnimationStyle.fromStoredValue(it)
-                                ))
-                            }
-                        )
-                    }
                     SearchableSetting("theme.predictive_back") {
                         SwitchSettingItem(
                             title = stringResource(R.string.predictive_back),
@@ -487,16 +466,6 @@ fun ThemeConfigScreen(
                                 onIntent(
                                     ThemeConfigIntent.SetPredictiveBackEnabled(it)
                                 )
-                            }
-                        )
-                    }
-                    SearchableSetting("theme.reader_shared_element") {
-                        SwitchSettingItem(
-                            title = stringResource(R.string.reader_shared_element),
-                            description = stringResource(R.string.reader_shared_element_summary),
-                            checked = appShell.readerSharedElementEnabled,
-                            onCheckedChange = {
-                                onIntent(ThemeConfigIntent.SetReaderSharedElementEnabled(it))
                             }
                         )
                     }

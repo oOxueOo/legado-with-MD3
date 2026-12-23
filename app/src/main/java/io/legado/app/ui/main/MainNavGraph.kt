@@ -214,43 +214,6 @@ import kotlinx.coroutines.withContext
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
-private fun contentPageEntryMetadata(predictiveBackEnabled: Boolean) = metadata {
-    put(NavDisplay.TransitionKey) { contentPageTransform(forward = true) }
-    put(NavDisplay.PopTransitionKey) { contentPageTransform(forward = false) }
-    if (predictiveBackEnabled) {
-        put(NavDisplay.PredictivePopTransitionKey) { _ -> contentPageTransform(forward = false) }
-    }
-}
-
-/** 小说/视频进入不做整页动画，避免重首帧初始化与整页透明层叠在一起；退出保留轻淡出。 */
-private fun instantEnterEntryMetadata(predictiveBackEnabled: Boolean) = metadata {
-    put(NavDisplay.TransitionKey) { EnterTransition.None togetherWith ExitTransition.None }
-    put(NavDisplay.PopTransitionKey) { contentPageTransform(forward = false) }
-    if (predictiveBackEnabled) {
-        put(NavDisplay.PredictivePopTransitionKey) { _ -> contentPageTransform(forward = false) }
-    }
-}
-
-private fun readerEntryMetadata(predictiveBackEnabled: Boolean) =
-    instantEnterEntryMetadata(predictiveBackEnabled)
-
-private fun bookInfoEntryMetadata(predictiveBackEnabled: Boolean) = metadata {
-    val transform = { forward: Boolean ->
-        contentPageTransform(
-            forward = forward,
-            enterMillis = BookInfoEnterMillis,
-            enterFadeMillis = BookInfoEnterFadeMillis,
-            exitMillis = BookInfoExitMillis,
-            exitFadeMillis = BookInfoExitFadeMillis,
-        )
-    }
-    put(NavDisplay.TransitionKey) { transform(true) }
-    put(NavDisplay.PopTransitionKey) { transform(false) }
-    if (predictiveBackEnabled) {
-        put(NavDisplay.PredictivePopTransitionKey) { _ -> transform(false) }
-    }
-}
-
 /** Keep parent overlays composed while the destination owns its presentation. */
 private fun modalOverlayEntryMetadata(): Map<String, Any> =
     ModalOverlaySceneStrategy.modalOverlay() + metadata {
@@ -307,7 +270,7 @@ fun MainActivity.mainEntryProvider(
     configuration: AppUiConfiguration,
     showMangaUi: Boolean,
     useRail: Boolean,
-    sharedTransitionScope: SharedTransitionScope,
+    sharedTransitionScope: SharedTransitionScope? = null,
     navigateToRoute: (NavKey) -> Unit,
     panesEnabled: Boolean,
     onNavigationRailWidthChanged: (androidx.compose.ui.unit.Dp) -> Unit,
@@ -914,9 +877,7 @@ fun MainActivity.mainEntryProvider(
         )
     }
 
-    entry<MainRouteReadBook>(
-        metadata = readerEntryMetadata(configuration.appShell.predictiveBackEnabled)
-    ) { route ->
+    entry<MainRouteReadBook> { route ->
         // A legacy reading intent can carry a book URL or request the last-read book.
         // Resolve it before composing the text reader so it never starts a manga as text.
         var routeChecked by remember(route) { mutableStateOf(false) }
@@ -1172,9 +1133,7 @@ fun MainActivity.mainEntryProvider(
         }
     }
 
-    entry<MainRouteReadManga>(
-        metadata = readerEntryMetadata(configuration.appShell.predictiveBackEnabled)
-    ) { route ->
+    entry<MainRouteReadManga> { route ->
         PrivateReadGate(
             bookUrl = route.bookUrl,
             onExit = { exitReaderGate(backStack, route) },
@@ -1246,9 +1205,7 @@ fun MainActivity.mainEntryProvider(
         }
     }
 
-    entry<MainRouteVideoPlay>(
-        metadata = instantEnterEntryMetadata(configuration.appShell.predictiveBackEnabled)
-    ) { route ->
+    entry<MainRouteVideoPlay> { route ->
         val bookUrl = route.bookUrl
         val rssArticle = route.rssLink?.let { link ->
             RssArticle(
@@ -1517,9 +1474,7 @@ fun MainActivity.mainEntryProvider(
         )
     }
 
-    entry<MainRouteBookInfo>(
-        metadata = bookInfoEntryMetadata(configuration.appShell.predictiveBackEnabled)
-    ) { route ->
+    entry<MainRouteBookInfo> { route ->
         val bookInfoViewModel = koinViewModel<BookInfoViewModel>(key = "BookInfo:${route.bookUrl}")
         ConsumeBookPageResult(route, backStack.lastOrNull() == route, navRouteTracker) { result ->
             when (result) {

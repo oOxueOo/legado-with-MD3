@@ -40,9 +40,7 @@ import io.legado.app.model.SourceCallBack
 import io.legado.app.receiver.NetworkChangedListener
 import io.legado.app.ui.book.read.sheet.ReaderBookSheetRoute
 import io.legado.app.ui.book.read.sheet.ReaderBookSheetTab
-import io.legado.app.ui.main.AndroidPlatformCapabilities
 import io.legado.app.ui.main.MainActivity
-import io.legado.app.ui.main.readerSharedBounds
 import io.legado.app.utils.NetworkUtils
 import io.legado.app.utils.openUrl
 import io.legado.app.utils.share
@@ -78,8 +76,6 @@ fun MangaReaderRouteScreen(
     onOpenMangaTranslationSettings: () -> Unit = {},
 ) {
     val activity = LocalActivity.current as MainActivity
-    val density = LocalDensity.current.density
-    val platformCapabilities = remember(activity) { AndroidPlatformCapabilities(activity) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val bookDirectoryPicker = rememberLauncherForActivityResult(
@@ -311,14 +307,12 @@ fun MangaReaderRouteScreen(
 
     val canHandleBack = isTopRoute
 
-    // 漫画页同样是普通 nav3 目的地：转场是 `readerEntryMetadata` 的交叉淡入淡出，
-    // 封面飞行交给共享元素 —— 整页被当成一块「只裁剪、不缩放」的面，从封面那一格长到满屏。
+    // 漫画页同样是普通 nav3 目的地：只走统一的最简整页淡入淡出，不做封面共享元素。
     val menuHazeState = remember { HazeState() }
     val useMenuHaze = state.settings.menuBottomBarBlur ||
             (!state.settings.menuBottomBarFloating &&
                     state.settings.menuBottomBarLiquidGlass &&
                     state.settingsCategory != null)
-    // 漫画页同样是普通 nav3 目的地：转场走 `readerEntryMetadata`，封面飞行交给共享元素。
     MangaReaderScreen(
         state = translatedState,
         onIntent = viewModel::onIntent,
@@ -345,13 +339,7 @@ fun MangaReaderRouteScreen(
         canRecomposePage = { key -> translation.images[key]?.canRecompose == true },
         hasTranslatedPage = { key -> translation.images.containsKey(key) },
         hazeState = if (useMenuHaze) menuHazeState else null,
-        modifier = Modifier.readerSharedBounds(
-            sharedTransitionScope,
-            animatedVisibilityScope,
-            sharedCoverKey,
-            platformCapabilities.displayCornerRadiusPx,
-            density,
-        ),
+        modifier = Modifier,
         canHandleBack = canHandleBack,
         footerStatus = { if (isTopRoute) MangaTranslationStatus(
             translation, openTranslation,

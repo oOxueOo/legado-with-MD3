@@ -1137,7 +1137,8 @@ fun BookshelfScreen(
                                 ),
                             // 三组页面都很重，相邻页预组合，避免滑入第一帧才测量/取图造成掉帧。
                             beyondViewportPageCount = 1,
-                            // 滑动落定用无过冲的短 tween，替代默认 spring，去掉到位后的回弹。
+                            // 关闭边界越界拉伸，滑动到首尾页不再回弹；保留点击/滑动切换与短吸附。
+                            overscrollEffect = null,
                             flingBehavior = PagerDefaults.flingBehavior(
                                 state = pagerState,
                                 snapAnimationSpec = tween(

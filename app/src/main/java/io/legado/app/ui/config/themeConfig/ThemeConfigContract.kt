@@ -2,7 +2,6 @@ package io.legado.app.ui.config.themeConfig
 
 import androidx.compose.runtime.Stable
 import io.legado.app.domain.model.settings.AppShellSettings
-import io.legado.app.domain.model.settings.NavigationAnimationStyle
 import io.legado.app.domain.model.settings.TextAnimationLevel
 import io.legado.app.domain.model.settings.ThemeSettings
 import io.legado.app.utils.FileDoc
@@ -59,10 +58,8 @@ sealed interface ThemeConfigIntent {
     data class SetThemeMode(val value: String) : ThemeConfigIntent
     data class SetComposeEngine(val value: String) : ThemeConfigIntent
     data class SetEInkGlobalMode(val enabled: Boolean) : ThemeConfigIntent
-    data class SetNavigationAnimationStyle(val style: NavigationAnimationStyle) : ThemeConfigIntent
     data class SetTextAnimationLevel(val level: TextAnimationLevel) : ThemeConfigIntent
     data class SetPredictiveBackEnabled(val enabled: Boolean) : ThemeConfigIntent
-    data class SetReaderSharedElementEnabled(val enabled: Boolean) : ThemeConfigIntent
     data class SetFontScale(val value: Int) : ThemeConfigIntent
     data class SetShowStatusBar(val visible: Boolean) : ThemeConfigIntent
     data class SetShowBottomView(val visible: Boolean) : ThemeConfigIntent
