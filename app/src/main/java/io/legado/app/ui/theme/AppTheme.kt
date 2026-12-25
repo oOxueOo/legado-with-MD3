@@ -35,6 +35,15 @@ fun AppTheme(
     configuration: AppUiConfiguration,
     darkTheme: Boolean = configuration.isDarkTheme,
     applyBackground: Boolean = true,
+    /**
+     * 引擎锁定值：由 Activity 在 `onCreate` 传入，整个生命周期内不再随配置流变化。
+     *
+     * 换引擎必须走 Activity 重建（见 `AppUiConfigurationDiff.engineChanged`），
+     * 不能在组合中途原地替换组合根：Miuix 的浮层宿主还挂在根 Scaffold overlay 上时被拆掉，
+     * 下一帧就会崩在 `visitSubtreeIf called on an unattached node`。
+     * 预览等场景传 null，按配置解析。
+     */
+    engineOverride: ComposeEngine? = null,
     content: @Composable () -> Unit
 ) {
     val currentContent by rememberUpdatedState(content)
@@ -43,7 +52,7 @@ fun AppTheme(
         if (LocalInspectionMode.current) {
             AppThemePreview(darkTheme, applyBackground, themedContent)
         } else {
-            AppThemeActual(configuration, darkTheme, applyBackground, themedContent)
+            AppThemeActual(configuration, darkTheme, applyBackground, engineOverride, themedContent)
         }
     }
 }
@@ -83,6 +92,7 @@ private fun AppThemeActual(
     configuration: AppUiConfiguration,
     darkTheme: Boolean,
     applyBackground: Boolean,
+    engineOverride: ComposeEngine?,
     content: @Composable () -> Unit
 ) {
     val appShellSettings = configuration.appShell
@@ -96,7 +106,10 @@ private fun AppThemeActual(
     val paletteStyleValue = themeSettings.paletteStyle
     val materialVersion = themeSettings.materialVersion
     val customContrast = themeSettings.customContrast
-    val composeEngine = ThemeResolver.resolveComposeEngine(appShellSettings.composeEngine)
+    // 引擎只在 Activity onCreate 时锁定一次（engineOverride），运行期配置再变也不换根；
+    // 需要换引擎时由 Activity 重建，新实例重新锁定。
+    val composeEngine = engineOverride
+        ?: ThemeResolver.resolveComposeEngine(appShellSettings.composeEngine)
     // Oxygen 关闭「自定义主题色」时始终使用默认系列；COUI 保留 Dynamic 档内置预设。
     // 开启后首项
     // （AppThemeMode.Dynamic）恢复真正的系统动态取色，其余档位仍按 appTheme 正常解析。

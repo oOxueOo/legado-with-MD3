@@ -46,6 +46,7 @@ import io.legado.app.ui.theme.ComposeEngine
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.theme.StartupThemeCache
 import io.legado.app.ui.theme.StartupWelcomeDrawable
+import io.legado.app.ui.theme.ThemeResolver
 import io.legado.app.ui.theme.rememberOpaqueColorScheme
 import io.legado.app.utils.LogUtils
 import io.legado.app.utils.disableAutoFill
@@ -71,6 +72,17 @@ abstract class BaseComposeActivity(
     private val themeSettingsGateway by inject<ThemeSettingsGateway>()
     private var lastUiConfiguration: AppUiConfiguration? = null
 
+    /**
+     * Compose 引擎在 [onCreate] 锁定，整个 Activity 生命周期内不再变化。
+     *
+     * 换引擎 = 换组合根，只能在重建后的新实例里生效；运行期原地换根会把 Miuix 的
+     * Scaffold overlay / 浮层宿主从活的组合里拆掉，下一帧崩在
+     * `visitSubtreeIf called on an unattached node`。
+     */
+    private lateinit var lockedComposeEngine: ComposeEngine
+    private var pendingEngineRecreate = false
+    private var engineRecreatePosted = false
+
     @Composable
     protected abstract fun Content()
 
@@ -93,6 +105,9 @@ abstract class BaseComposeActivity(
         // Compose 入口
         val initialUiConfiguration = appUiConfigurationGateway.currentConfiguration
         val initialThemeSettings = themeSettingsGateway.currentSettings
+        lockedComposeEngine = ThemeResolver.resolveComposeEngine(
+            initialUiConfiguration.appShell.composeEngine
+        )
         // 冷启动首帧前先用上次记住的主题最终取色垫底，系统启动窗交接后不再露出默认近似色。
         if (!transparent) {
             StartupThemeCache.windowBackground(this, initialUiConfiguration.isDarkTheme)?.let { cached ->
@@ -117,7 +132,10 @@ abstract class BaseComposeActivity(
             SideEffect {
                 durationScale.disableAnimations = uiConfiguration.appShell.eInkGlobalMode
             }
-            AppTheme(configuration = uiConfiguration) {
+            AppTheme(
+                configuration = uiConfiguration,
+                engineOverride = lockedComposeEngine,
+            ) {
                 SyncWindowBackground()
                 val themeSettings by themeSettingsGateway.settings
                     .collectAsStateWithLifecycle(initialThemeSettings)
@@ -155,6 +173,12 @@ abstract class BaseComposeActivity(
         // 息屏或退到后台时可能错过配置回调，在 Compose 恢复收集前校准系统模式。
         appUiConfigurationGateway.synchronizeSystemDarkTheme(sysConfiguration.isNightMode)
         super.onStart()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 后台期间被改了引擎的话，回到前台再补一次重建。
+        postEngineRecreateIfNeeded()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -294,6 +318,11 @@ abstract class BaseComposeActivity(
                     lastUiConfiguration = configuration
                     if (previous == null) return@collect
                     val diff = configuration.diffFrom(previous)
+                    if (diff.engineChanged) {
+                        // 引擎变了：不在组合里换根，交给 Activity 重建（新实例 onCreate 重新锁定）。
+                        requestEngineRecreate()
+                        return@collect
+                    }
                     if (diff.fontScaleChanged) {
                         // Compose 树通过 AppTheme/ProvideAppDensity 自行响应；这里同步 resources
                         // 配置，供仍读取平台字体缩放的组件（三方弹窗内部、legacy View）使用。
@@ -304,6 +333,31 @@ abstract class BaseComposeActivity(
                         if (imageBg) upBackgroundImage()
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * 引擎切换的受控重建：等当前消息处理完、且 Activity 回到 RESUMED 再 `recreate()`，
+     * 避免在组合/测量过程中销毁窗口。换根永远只发生在重建之后的新实例里。
+     */
+    private fun requestEngineRecreate() {
+        pendingEngineRecreate = true
+        postEngineRecreateIfNeeded()
+    }
+
+    private fun postEngineRecreateIfNeeded() {
+        if (!pendingEngineRecreate || engineRecreatePosted || isFinishing || isDestroyed) return
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        engineRecreatePosted = true
+        window.decorView.post {
+            engineRecreatePosted = false
+            if (pendingEngineRecreate && !isFinishing && !isDestroyed &&
+                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            ) {
+                pendingEngineRecreate = false
+                traceConfiguration("engineRecreate")
+                recreate()
             }
         }
     }

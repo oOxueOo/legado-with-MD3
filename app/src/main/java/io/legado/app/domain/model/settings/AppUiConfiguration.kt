@@ -51,9 +51,16 @@ data class AppUiConfigurationDiff(
     val themeChanged: Boolean = false,
     val fontScaleChanged: Boolean = false,
     val windowChanged: Boolean = false,
+    /**
+     * Compose 引擎（Material / Miuix / Mochi / Coui / Oxygen）发生变化。
+     *
+     * 换引擎等于换组合根：绝不能在组合中途原地替换，只能交给 Activity 重建。
+     * 这里单独成一项，[requiresLegacyContentRefresh] 不包含它，由 Activity 层优先判定重建。
+     */
+    val engineChanged: Boolean = false,
 ) {
     val hasChanges: Boolean
-        get() = localeChanged || themeChanged || fontScaleChanged || windowChanged
+        get() = localeChanged || themeChanged || fontScaleChanged || windowChanged || engineChanged
 
     val requiresLegacyContentRefresh: Boolean
         get() = localeChanged || themeChanged || fontScaleChanged
@@ -71,6 +78,10 @@ fun AppUiConfiguration.diffFrom(previous: AppUiConfiguration): AppUiConfiguratio
             theme.backgroundImageDark != previous.theme.backgroundImageDark ||
             theme.backgroundImageBlurring != previous.theme.backgroundImageBlurring ||
             theme.backgroundImageDarkBlurring != previous.theme.backgroundImageDarkBlurring,
+        engineChanged = !appShell.composeEngine.equals(
+            previous.appShell.composeEngine,
+            ignoreCase = true,
+        ),
     )
 
 private fun ThemeSettings.requiresLegacyThemeRefresh(previous: ThemeSettings): Boolean =

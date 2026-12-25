@@ -11,6 +11,7 @@ import android.view.Gravity
 import android.view.WindowManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -39,6 +40,7 @@ import io.legado.app.help.LifecycleHelp
 import io.legado.app.ui.book.read.ReadAloudCapsule
 import io.legado.app.ui.main.MainIntent
 import io.legado.app.ui.theme.AppTheme
+import io.legado.app.ui.theme.ThemeResolver
 import io.legado.app.utils.LogUtils
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -150,7 +152,18 @@ class ReadAloudOverlayWindow(
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnLifecycleDestroyed(viewOwner))
             setContent {
                 val configuration by configurationGateway.configuration.collectAsStateWithLifecycle()
-                AppTheme(configuration, applyBackground = false) {
+                // 悬浮窗是独立的组合根，同样不能在窗口存活期间换引擎：建窗时锁定，
+                // 需要换引擎时靠窗口重建（重新 setContent）生效，避免原地拆 Miuix 树。
+                val lockedEngine = remember {
+                    ThemeResolver.resolveComposeEngine(
+                        configurationGateway.currentConfiguration.appShell.composeEngine
+                    )
+                }
+                AppTheme(
+                    configuration,
+                    applyBackground = false,
+                    engineOverride = lockedEngine,
+                ) {
                     ReadAloudCapsule(
                         bookName = playerState.bookName,
                         author = playerState.author,
